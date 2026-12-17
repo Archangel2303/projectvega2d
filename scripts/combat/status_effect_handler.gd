@@ -89,12 +89,22 @@ func execute(context: Dictionary, effect: Dictionary) -> void:
 				living_targets.append(enemy)
 		if not living_targets.is_empty():
 			targets.append(living_targets[game.rng.randi_range(0, living_targets.size() - 1)])
+	elif target_mode == "above_hp_percent":
+		var threshold := int(effect.get("threshold", 75))
+		for enemy in game.enemies:
+			if int(enemy.get("hp", 0)) > 0 and int(enemy.get("hp", 0)) * 100 > int(enemy.get("max_hp", 1)) * threshold:
+				targets.append(enemy)
+	elif target_mode == "selected_other":
+		var secondary_target := int(context.get("selected_secondary_target", -1))
+		if secondary_target >= 0 and secondary_target < game.enemies.size() and secondary_target != game.selected_target:
+			targets.append(game.enemies[secondary_target])
 	else:
 		if game.selected_target >= 0 and game.selected_target < game.enemies.size():
 			targets.append(game.enemies[game.selected_target])
 
 	var status_applied := false
 	var applied_count := 0
+	var applied_enemy_indices: Array[int] = []
 	for target_index in range(targets.size()):
 		var target = targets[target_index]
 		if target is Dictionary and target.has("hp") and int(target["hp"]) <= 0:
@@ -115,15 +125,36 @@ func execute(context: Dictionary, effect: Dictionary) -> void:
 		apply_to_actor(target, status, applied_duration, int(effect.get("stacks", 1)), application_effect)
 		status_applied = true
 		applied_count += 1
+		if status == "hacked" and target is Dictionary:
+			var enemy_index: int = game.enemies.find(target)
+			if enemy_index >= 0 and not applied_enemy_indices.has(enemy_index):
+				applied_enemy_indices.append(enemy_index)
 	if status == "hacked" and status_applied:
-		game._trigger_passives("first_hack")
-		EchoHandler.hack_applied(game, applied_count)
+		context["applied_hacked_targets"] = applied_count
+		notify_hacked_applied(game, applied_count, applied_enemy_indices)
 	if status_applied:
 		context["log"].call("%s applies %s." % [String(context.get("source_name", "Effect")), label(status)])
 
 
 static func normalize(status: String) -> String:
 	return status.to_lower().strip_edges().replace(" ", "_").replace("-", "_")
+
+
+static func notify_hacked_applied(game: Control, applied_count: int, enemy_indices: Array) -> void:
+	if applied_count <= 0:
+		return
+	if not bool(game.player.get("has_hacked_this_combat", false)):
+		game.player["has_hacked_this_combat"] = true
+		game._trigger_passives("first_hack", {"applied_hacked_targets": applied_count})
+	for enemy_index_value in enemy_indices:
+		var enemy_index := int(enemy_index_value)
+		game._trigger_passives("hacked_applied", {
+			"triggering_enemy_index": enemy_index,
+			"target_index": enemy_index,
+			"applied_hacked_targets": applied_count,
+		})
+	game._trigger_passives("hack_applied", {"applied_hacked_targets": applied_count})
+	EchoHandler.hack_applied(game, applied_count)
 
 
 static func label(status: String) -> String:
@@ -176,6 +207,7 @@ static func apply_to_actor(actor: Dictionary, status: String, duration: int, sta
 		"stacks": updated_stacks,
 		"duration": maxi(int(previous.get("duration", 0)), duration),
 		"data": status_data,
+		"skip_next_tick": true,
 	}
 	actor["status_effects"] = statuses
 	if key == "null_pulse":
@@ -246,11 +278,13 @@ static func modify_incoming_damage(actor: Dictionary, damage: int, damage_type: 
 	return maxi(1, roundi(result)) if damage > 0 else 0
 
 
-static func critical_damage(game: Control, damage: int) -> int:
+static func critical_damage(game: Control, damage: int, target_index: int = -1) -> int:
 	var waking_dream: Dictionary = game.player.get("status_effects", {}).get("waking_dream", {})
-	var chance := mini(100, int(waking_dream.get("data", {}).get("focus_gains", 0)) * 10)
+	var chance := int(waking_dream.get("data", {}).get("focus_gains", 0)) * 10
+	chance += int(game._passive_crit_chance_bonus(target_index))
+	chance = mini(100, chance)
 	if chance > 0 and game.rng.randi_range(1, 100) <= chance:
-		game._log("Waking Dream critical hit!")
+		game._log("Critical hit!")
 		return roundi(float(damage) * 1.5)
 	return damage
 
@@ -599,6 +633,10 @@ static func tick_status_durations(actor: Dictionary) -> void:
 		if int(entry.get("duration", 0)) <= 0:
 			continue
 		if String(key) == "time_fracture":
+			continue
+		if bool(entry.get("skip_next_tick", false)):
+			entry["skip_next_tick"] = false
+			statuses[key] = entry
 			continue
 		entry["duration"] = int(entry.get("duration", 0)) - 1
 		if int(entry["duration"]) <= 0:

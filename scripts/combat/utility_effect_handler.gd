@@ -18,7 +18,8 @@ func execute(context: Dictionary, effect: Dictionary) -> void:
 				context["log"].call("Alchemical Singularity has already refreshed this combat.")
 				return
 			for item in game.used_consumables:
-				game.consumable_inventory.append(item.duplicate(true))
+				if not game._add_consumable(item, "Alchemical Singularity"):
+					break
 			game.singularity_used = true
 		_:
 			push_error("UtilityEffectHandler received unsupported operation: %s" % operation)

@@ -18,13 +18,27 @@ func execute(context: Dictionary, effect: Dictionary) -> void:
 				total += int(effect["bonus_if_hacked"])
 			if int(effect.get("bonus_if_already_blocked", 0)) > 0 and int(actor["block"]) > 0:
 				total += int(effect["bonus_if_already_blocked"])
+			if int(effect.get("bonus_if_overdrive_used", 0)) > 0 and bool(actor.get("overdrive_used_this_turn", false)):
+				total += int(effect["bonus_if_overdrive_used"])
+			if int(effect.get("bonus_if_overdrive_used_combat", 0)) > 0 and bool(actor.get("overdrive_used_this_combat", false)):
+				total += int(effect["bonus_if_overdrive_used_combat"])
 			if int(effect.get("block_per_chrome_augment", 0)) > 0:
 				total += int(effect["block_per_chrome_augment"]) * game._count_chrome_augments()
-			actor["block"] = int(actor["block"]) + total
-			context["log"].call("%s grants %d Block." % [String(context.get("source_name", "Effect")), total])
-		"heal":
+			var source_name := String(context.get("source_name", "Effect"))
+			var gained := 0
+			if context.has("gain_action_block"):
+				gained = int(context["gain_action_block"].call(total, source_name, context))
+			else:
+				gained = game._gain_block(total, source_name)
+				context["block_gained_during_action"] = int(context.get("block_gained_during_action", 0)) + gained
+		"heal", "heal_max_hp_percent", "heal_missing_hp_percent":
 			var heal_amount := amount
-			match String(effect.get("mode", "flat")):
+			var heal_mode := String(effect.get("mode", "flat"))
+			if kind == "heal_max_hp_percent":
+				heal_mode = "max_hp_percent"
+			elif kind == "heal_missing_hp_percent":
+				heal_mode = "missing_hp_percent"
+			match heal_mode:
 				"max_hp_percent":
 					heal_amount = roundi(float(actor["max_hp"]) * float(amount) / 100.0)
 				"missing_hp_percent":
@@ -66,8 +80,14 @@ func execute(context: Dictionary, effect: Dictionary) -> void:
 				actor["damage_buff_turns"],
 			])
 		"self_damage":
-			context["take_damage"].call(amount, true)
-			context["log"].call("%s costs %d HP." % [String(context.get("source_name", "Effect")), amount])
+			var paid := mini(amount, maxi(0, int(actor.get("hp", 1)) - 1))
+			if paid <= 0:
+				context["log"].call("HP cost cannot be paid without reducing you below 1 HP.")
+				return
+			context["take_damage"].call(paid, true)
+			context["log"].call("%s costs %d HP." % [String(context.get("source_name", "Effect")), paid])
+			if not bool(context.get("is_consumable", false)):
+				game._trigger_passives("hp_cost_paid")
 		"corruption":
 			actor["corruption"] = int(actor["corruption"]) + amount
 			context["log"].call("Corruption rises to %d." % actor["corruption"])

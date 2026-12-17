@@ -41,6 +41,10 @@ var player: Dictionary = {}
 var loadout: Dictionary = {}
 var cooldowns: Dictionary = {}
 var passive_triggers: Dictionary = {}
+var once_per_run_passives: Dictionary = {}
+var passive_turn_triggers: Dictionary = {}
+var passive_processing: Dictionary = {}
+var passive_effect_turn_uses: Dictionary = {}
 var inventory_container: Dictionary = {}
 var consumable_inventory: Array = []
 var augment_inventory: Array = []
@@ -83,6 +87,16 @@ var run_summary := ""
 var pending_focus := 0
 var drone_turns := 0
 var drone_damage := 0
+var active_drones: Array = []
+var enemies_defeated_this_action := 0
+var damage_action_id := 0
+var pending_battle_action := ""
+var pending_battle_choice := ""
+var selected_consumable_index := -1
+var selected_consumable_choice := ""
+var selected_hacked_choice := ""
+var selected_cooldown_key := ""
+var selected_secondary_target := -1
 var singularity_used := false
 var shop_tab := "Augments"
 var shop_augment_stock: Array = []
@@ -132,8 +146,10 @@ func _draw() -> void:
 		return
 
 	_draw_player_sprite()
+	for drone_index in range(active_drones.size()):
+		_draw_drone_sprite(drone_index, active_drones[drone_index])
 	if drone_turns > 0:
-		_draw_drone_sprite()
+		_draw_drone_sprite(active_drones.size(), {"type": "ghostwave", "hp": 1, "turns": drone_turns})
 	for index in range(enemies.size()):
 		if int(enemies[index]["hp"]) > 0:
 			_draw_enemy_sprite(index)
@@ -176,18 +192,23 @@ func _draw_player_sprite() -> void:
 	draw_rect(Rect2(Vector2(x + 55, y + 40), Vector2(25, 4)), Color("#536876"))
 
 
-func _draw_drone_sprite() -> void:
+func _draw_drone_sprite(drone_index: int, drone: Dictionary) -> void:
 	var cyan := Color("#65d7c0")
 	var dark := Color("#315d67")
 	var core := Color("#d5fff2")
-	draw_rect(Rect2(Vector2(205, 190), Vector2(24, 16)), dark)
-	draw_rect(Rect2(Vector2(211, 184), Vector2(12, 6)), cyan)
-	draw_rect(Rect2(Vector2(198, 196), Vector2(7, 5)), cyan)
-	draw_rect(Rect2(Vector2(229, 196), Vector2(7, 5)), cyan)
-	draw_rect(Rect2(Vector2(212, 194), Vector2(10, 8)), core)
-	draw_rect(Rect2(Vector2(207, 207), Vector2(4, 3)), Color("#f0c978"))
-	draw_rect(Rect2(Vector2(223, 207), Vector2(4, 3)), Color("#f0c978"))
-	draw_string(ThemeDB.fallback_font, Vector2(191, 226), "ALLY %dT" % drone_turns, HORIZONTAL_ALIGNMENT_CENTER, 54, 9, cyan)
+	var x := 198.0 + float(drone_index) * 37.0
+	var y := 190.0
+	if String(drone.get("type", "")) == "shield":
+		cyan = Color("#83aee8")
+		dark = Color("#344c69")
+	draw_rect(Rect2(Vector2(x + 7, y), Vector2(24, 16)), dark)
+	draw_rect(Rect2(Vector2(x + 13, y - 6), Vector2(12, 6)), cyan)
+	draw_rect(Rect2(Vector2(x, y + 6), Vector2(7, 5)), cyan)
+	draw_rect(Rect2(Vector2(x + 31, y + 6), Vector2(7, 5)), cyan)
+	draw_rect(Rect2(Vector2(x + 13, y + 4), Vector2(10, 8)), core)
+	draw_rect(Rect2(Vector2(x + 8, y + 17), Vector2(4, 3)), Color("#f0c978"))
+	draw_rect(Rect2(Vector2(x + 26, y + 17), Vector2(4, 3)), Color("#f0c978"))
+	draw_string(ThemeDB.fallback_font, Vector2(x - 3, y + 34), "%dHP %dT" % [int(drone.get("hp", 0)), int(drone.get("turns", 0))], HORIZONTAL_ALIGNMENT_CENTER, 44, 8, cyan)
 
 
 func _draw_enemy_sprite(index: int) -> void:
@@ -256,6 +277,10 @@ func _start_new_run(for_prologue: bool = false) -> void:
 	drone_damage = 0
 	singularity_used = false
 	used_consumables.clear()
+	once_per_run_passives.clear()
+	passive_turn_triggers.clear()
+	passive_processing.clear()
+	passive_effect_turn_uses.clear()
 	player = {
 		"hp": 100,
 		"max_hp": 100,
@@ -271,6 +296,8 @@ func _start_new_run(for_prologue: bool = false) -> void:
 		"turn_end_damage": 0,
 		"status_effects": {},
 		"next_skill_damage_bonus_percent": 0,
+		"next_block_bonus_percent": 0,
+		"next_block_bonus_expires_turn": 0,
 		"corruption": 0,
 		"nanites": 0,
 		"temporary_hp": 0,
@@ -507,7 +534,25 @@ func _overdrive_misfire_chance() -> int:
 func _ability_requirement_met(ability: Dictionary) -> bool:
 	if bool(ability.get("overdrive", false)) and not _overdrive_unlocked():
 		return false
-	return _max_hp_increase_percent() >= int(ability.get("requires_max_hp_percent", 0))
+	if _max_hp_increase_percent() < int(ability.get("requires_max_hp_percent", 0)):
+		return false
+	if bool(ability.get("requires_hacked", false)):
+		if selected_target < 0 or selected_target >= enemies.size() or int(enemies[selected_target].get("hp", 0)) <= 0 or int(enemies[selected_target].get("hacked", 0)) <= 0:
+			return false
+	for effect in ability.get("effects", []):
+		if not effect is Dictionary:
+			continue
+		if String(effect.get("type", "")) == "arm_consumable_modifier" and bool(effect.get("choose_item", false)) and _damage_consumable_indices().is_empty():
+			return false
+		if String(effect.get("type", "")) == "consume_damage_consumable" and not bool(effect.get("optional", false)) and _damage_consumable_indices().is_empty():
+			return false
+		if String(effect.get("type", "")) == "consume_damage_consumable" and not bool(effect.get("optional", false)) and item_used_this_turn:
+			return false
+		if String(effect.get("type", "")) == "create_scrap_charge" and (
+			bool(player.get("scrap_charge_held", false)) or consumable_inventory.size() >= _consumable_capacity()
+		):
+			return false
+	return true
 
 
 func _open_inventory() -> void:
@@ -648,23 +693,56 @@ func _start_encounter(encounter: Dictionary) -> void:
 	player["status_effects"] = {}
 	player["status_trigger_turns"] = {}
 	player["next_skill_damage_bonus_percent"] = 0
+	player["next_block_bonus_percent"] = 0
+	player["next_block_bonus_expires_turn"] = 0
+	player["next_attack_damage_bonus_percent"] = 0
+	player["next_attack_damage_flat"] = 0
+	player["next_hack_damage_bonus_percent"] = 0
+	player["next_hack_damage_flat"] = 0
+	player["next_hack_bonus_expires_turn"] = 0
+	player["next_hack_focus_requirement"] = {}
+	player["next_overdrive_damage_bonus_percent"] = 0
+	player["next_overdrive_cooldown_reduction"] = 0
+	player["next_consumable_modifiers"] = {}
+	player["hacked_consumable_bonus"] = 0
+	player["hacked_consumable_expires_turn"] = 0
+	player.erase("hacked_consumable_target")
+	player["attack_redirect_armed"] = false
+	player.erase("attack_redirect_target")
+	player["attack_redirect_fallback_block"] = 0
+	player["retaliation_damage"] = 0
+	player["block_gained_this_turn"] = 0
+	player["attacks_this_turn"] = 0
+	player["took_attack_damage_this_turn"] = false
+	player["overdrive_used_this_turn"] = false
+	player["overdrive_used_this_combat"] = false
+	player["has_hacked_this_combat"] = false
 	player["last_damage_taken"] = 0
 	status_reaction_depth = 0
 	combat_took_damage = false
 	drone_turns = 0
 	drone_damage = 0
+	active_drones.clear()
+	enemies_defeated_this_action = 0
+	damage_action_id = 0
 	item_used_this_turn = false
 	combat_feed_expanded = false
 	battle_menu = "Abilities"
 	cooldowns.clear()
 	enemies = encounter["enemies"].duplicate(true)
 	selected_target = 0
+	selected_secondary_target = -1
 	combat_log.clear()
 	concierge_respawned = false
 	matron_summons = 0
 
 	passive_triggers.clear()
+	passive_turn_triggers.clear()
+	passive_processing.clear()
+	passive_effect_turn_uses.clear()
 	_trigger_passives("combat_start")
+	if String(encounter.get("kind", "")) == "elite":
+		_trigger_passives("elite_start")
 	EchoHandler.combat_started(self)
 
 	if encounter.get("kind", "") == "boss":
@@ -699,16 +777,37 @@ func _set_boss_intro_enemies() -> void:
 
 func _begin_player_turn() -> void:
 	turn_number += 1
+	passive_turn_triggers.clear()
 	if prologue_active and prologue_stage == "intent":
 		prologue_stage = "finish"
 	player["focus"] = int(player["focus_cap"]) + pending_focus
 	pending_focus = 0
+	player["block_gained_this_turn"] = 0
+	player["attacks_this_turn"] = 0
+	player["took_attack_damage_this_turn"] = false
+	player["overdrive_used_this_turn"] = false
+	var consumable_modifiers: Dictionary = player.get("next_consumable_modifiers", {})
+	if not consumable_modifiers.is_empty() and int(consumable_modifiers.get("expires_turn", turn_number)) >= 0 and turn_number > int(consumable_modifiers["expires_turn"]):
+		player["next_consumable_modifiers"] = {}
+		_log("The armed consumable modifier expires.")
+	if turn_number > int(player.get("next_hack_bonus_expires_turn", turn_number)):
+		player["next_hack_damage_bonus_percent"] = 0
+		player["next_hack_damage_flat"] = 0
+		player["next_hack_focus_requirement"] = {}
+		player["next_hack_bonus_turns"] = 0
+	if turn_number > int(player.get("next_block_bonus_expires_turn", turn_number)):
+		player["next_block_bonus_percent"] = 0
+		player["next_block_bonus_expires_turn"] = 0
+	if turn_number > int(player.get("hacked_consumable_expires_turn", turn_number)):
+		player["hacked_consumable_bonus"] = 0
+		player.erase("hacked_consumable_target")
 	StatusEffectHandler.focus_gained(player)
 	item_used_this_turn = false
 	echo_turn_state.erase("retaliate_triggered")
 	StatusEffectHandler.tick_turn_start(self, player, true)
 	var player_turn_skipped := StatusEffectHandler.resolve_player_turn_start(self)
 	StatusEffectHandler.tick_status_durations(player)
+	_trigger_passives("player_turn_start")
 	if player_turn_skipped:
 		if int(player["hp"]) <= 0:
 			_finish_run(false)
@@ -749,6 +848,76 @@ func _count_alive_type(enemy_type: String) -> int:
 func _perform_action(action_key: String) -> void:
 	if state != "battle":
 		return
+	if action_key == "cancel_battle_choice":
+		pending_battle_action = ""
+		pending_battle_choice = ""
+		selected_secondary_target = -1
+		selected_consumable_index = -1
+		selected_consumable_choice = ""
+		selected_hacked_choice = ""
+		selected_cooldown_key = ""
+		battle_menu = "Abilities"
+		_refresh_ui()
+		return
+	if action_key == "choose_scrap_damage" or action_key == "choose_scrap_block":
+		selected_consumable_choice = "damage" if action_key == "choose_scrap_damage" else "block"
+		_execute_pending_battle_action()
+		return
+	if action_key == "choose_hacked_block":
+		selected_hacked_choice = "block"
+		_execute_pending_battle_action()
+		return
+	if action_key == "choose_hacked_cooldown":
+		pending_battle_choice = "hacked_cooldown"
+		battle_menu = "Choose Ability"
+		_refresh_ui()
+		return
+	if action_key.begins_with("choose_item:"):
+		selected_consumable_index = int(action_key.get_slice(":", 1))
+		_execute_pending_battle_action()
+		return
+	if action_key == "skip_item":
+		selected_consumable_index = -1
+		_execute_pending_battle_action()
+		return
+	if action_key.begins_with("choose_cooldown:"):
+		selected_cooldown_key = action_key.substr("choose_cooldown:".length())
+		if pending_battle_choice == "hacked_cooldown":
+			selected_hacked_choice = "cooldown"
+		_execute_pending_battle_action()
+		return
+	if action_key.begins_with("choose_secondary_target:"):
+		selected_secondary_target = int(action_key.get_slice(":", 1))
+		_execute_pending_battle_action()
+		return
+	if not pending_battle_action.is_empty():
+		return
+	if action_key.begins_with("item:") and _is_scrap_charge_action(action_key):
+		pending_battle_action = action_key
+		pending_battle_choice = "scrap"
+		battle_menu = "Choose Effect"
+		_refresh_ui()
+		return
+	if _begin_battle_action_choice(action_key):
+		return
+	_execute_battle_action(action_key)
+
+
+func _execute_pending_battle_action() -> void:
+	var action_key := pending_battle_action
+	pending_battle_action = ""
+	pending_battle_choice = ""
+	_execute_battle_action(action_key)
+	selected_consumable_index = -1
+	selected_consumable_choice = ""
+	selected_hacked_choice = ""
+	selected_cooldown_key = ""
+	selected_secondary_target = -1
+	battle_menu = "Abilities"
+	_refresh_ui()
+
+
+func _execute_battle_action(action_key: String) -> void:
 	if action_key == "end_turn":
 		if prologue_active and prologue_stage == "turn":
 			prologue_stage = "intent"
@@ -768,6 +937,115 @@ func _perform_action(action_key: String) -> void:
 		_refresh_ui()
 
 
+func _begin_battle_action_choice(action_key: String) -> bool:
+	if not action_key.begins_with("augment:"):
+		return false
+	var parts := action_key.split(":")
+	if parts.size() != 3:
+		return false
+	var augment: Dictionary = loadout.get(String(parts[1]), {})
+	var ability_index := int(parts[2])
+	if augment.is_empty() or ability_index < 0 or ability_index >= augment.get("abilities", []).size():
+		return false
+	var ability: Dictionary = augment["abilities"][ability_index]
+	if not _augment_ability_is_available(augment, ability_index):
+		return false
+	var effects: Array = ability.get("effects", [])
+	for effect in effects:
+		if not effect is Dictionary:
+			continue
+		var effect_type := String(effect.get("type", ""))
+		if effect_type in ["consume_damage_consumable", "arm_consumable_modifier"]:
+			if effect_type == "consume_damage_consumable" or bool(effect.get("choose_item", false)):
+				if effect_type == "consume_damage_consumable" and item_used_this_turn:
+					if bool(effect.get("optional", false)):
+						continue
+					return false
+				var eligible := _damage_consumable_indices()
+				if eligible.is_empty():
+					continue
+				pending_battle_action = action_key
+				pending_battle_choice = "item"
+				battle_menu = "Choose Item"
+				_refresh_ui()
+				return true
+		if effect_type in ["reduce_selected_cooldown"]:
+			var category := String(effect.get("category", "regular"))
+			var eligible_cooldowns := _eligible_cooldown_keys(category)
+			if not eligible_cooldowns.is_empty():
+				pending_battle_action = action_key
+				pending_battle_choice = "cooldown"
+				battle_menu = "Choose Ability"
+				_refresh_ui()
+				return true
+		if effect_type == "consume_hacked_choice" and selected_target >= 0 and selected_target < enemies.size() and int(enemies[selected_target].get("hacked", 0)) > 0:
+			pending_battle_action = action_key
+			pending_battle_choice = "hacked"
+			battle_menu = "Choose Hack"
+			_refresh_ui()
+			return true
+		if effect_type == "apply_status" and String(effect.get("target", "")) == "selected_other":
+			if not _living_enemy_indices_except(selected_target).is_empty():
+				pending_battle_action = action_key
+				pending_battle_choice = "secondary_target"
+				battle_menu = "Choose Target"
+				_refresh_ui()
+				return true
+	return false
+
+
+func _living_enemy_indices_except(excluded_index: int) -> Array[int]:
+	var result: Array[int] = []
+	for index in range(enemies.size()):
+		if index != excluded_index and int(enemies[index].get("hp", 0)) > 0:
+			result.append(index)
+	return result
+
+
+func _damage_consumable_indices() -> Array[int]:
+	var result: Array[int] = []
+	for index in range(consumable_inventory.size()):
+		if _is_single_target_damage_consumable(consumable_inventory[index]):
+			result.append(index)
+	return result
+
+
+func _is_single_target_damage_consumable(item: Dictionary) -> bool:
+	var found_damage := false
+	for effect in item.get("effects", []):
+		if not effect is Dictionary or String(effect.get("type", "")) != "damage":
+			continue
+		found_damage = true
+		if String(effect.get("target", "selected")) == "all":
+			return false
+	return found_damage
+
+
+func _is_damage_consumable(item: Dictionary) -> bool:
+	for effect in item.get("effects", []):
+		if effect is Dictionary and String(effect.get("type", "")) == "damage":
+			return true
+	return false
+
+
+func _eligible_cooldown_keys(category: String) -> Array[String]:
+	var result: Array[String] = []
+	for slot in SLOT_NAMES:
+		var augment: Dictionary = loadout.get(slot, {})
+		for index in range(augment.get("abilities", []).size()):
+			if not _augment_ability_is_available(augment, index):
+				continue
+			var ability: Dictionary = augment["abilities"][index]
+			if bool(ability.get("overdrive", false)) or bool(ability.get("herculean", false)):
+				continue
+			if category == "Hacks" and _ability_menu_category(ability) != "Hacks":
+				continue
+			if int(cooldowns.get("%s:%d" % [slot, index], 0)) <= 0:
+				continue
+			result.append("%s:%d" % [slot, index])
+	return result
+
+
 func _deal_damage_to_target(damage: int, block_pierce_percent: int = 0, target_override: int = -1, damage_type: String = "physical") -> void:
 	var target_index := selected_target if target_override < 0 else target_override
 	if target_index < 0 or target_index >= enemies.size():
@@ -775,19 +1053,22 @@ func _deal_damage_to_target(damage: int, block_pierce_percent: int = 0, target_o
 	if int(enemies[target_index]["hp"]) <= 0:
 		return
 	var final_damage := damage
-	if int(player["weak_turns"]) > 0 and not StatusEffectHandler.has_status(player, "fractured"):
-		final_damage = maxi(1, roundi(float(final_damage) * 0.95))
-	if int(player["damage_buff_turns"]) > 0:
-		final_damage = roundi(float(final_damage) * (1.0 + float(player["damage_buff"]) / 100.0))
-	if int(player["marked_turns"]) > 0 and not StatusEffectHandler.has_status(player, "gospel_marked"):
-		final_damage = roundi(float(final_damage) * 1.25)
-	var passive_bonus := PassiveHandler.damage_bonus_percent(self, target_index)
-	if passive_bonus > 0:
-		final_damage = roundi(float(final_damage) * (1.0 + float(passive_bonus) / 100.0))
+	if damage_type not in ["drone", "redirected"]:
+		final_damage += PassiveHandler.flat_damage_bonus(self, target_index)
+		if int(player["weak_turns"]) > 0 and not StatusEffectHandler.has_status(player, "fractured"):
+			final_damage = maxi(1, roundi(float(final_damage) * 0.95))
+		if int(player["damage_buff_turns"]) > 0:
+			final_damage = roundi(float(final_damage) * (1.0 + float(player["damage_buff"]) / 100.0))
+		if int(player["marked_turns"]) > 0 and not StatusEffectHandler.has_status(player, "gospel_marked"):
+			final_damage = roundi(float(final_damage) * 1.25)
+		var passive_bonus := PassiveHandler.damage_bonus_percent(self, target_index)
+		if passive_bonus > 0:
+			final_damage = roundi(float(final_damage) * (1.0 + float(passive_bonus) / 100.0))
 	if int(enemies[target_index]["marked"]) > 0:
 		final_damage = roundi(float(final_damage) * 1.25)
 	var enemy: Dictionary = enemies[target_index]
-	final_damage = StatusEffectHandler.modify_outgoing_damage(player, enemy, final_damage)
+	if damage_type not in ["drone", "redirected"]:
+		final_damage = StatusEffectHandler.modify_outgoing_damage(player, enemy, final_damage)
 	final_damage = StatusEffectHandler.modify_incoming_damage(enemy, final_damage, damage_type)
 	final_damage = StatusEffectHandler.consume_damage_barrier(self, enemy, final_damage)
 	var block_damage := int(enemy["block"])
@@ -799,13 +1080,21 @@ func _deal_damage_to_target(damage: int, block_pierce_percent: int = 0, target_o
 	enemy["hp"] = maxi(0, int(enemy["hp"]) - hp_damage)
 	enemies[target_index] = enemy
 	StatusEffectHandler.after_damage_to_enemy(self, target_index, hp_damage)
+	if damage_type not in ["drone", "redirected"] and bool(player.get("player_attack_in_progress", false)):
+		var damage_block_reward := PassiveHandler.damage_block_bonus(self)
+		if damage_block_reward > 0:
+			_gain_block(damage_block_reward, "Reflective Stabilizers")
 	if enemy["type"] == "butler" and int(enemy["block"]) > 0:
 		var reflected := maxi(1, roundi(float(absorbed) * 0.25))
 		_player_take_damage(reflected, true)
 		_log("Metallic Poise reflects %d true damage." % reflected)
 	if int(enemy["hp"]) <= 0:
+		enemies_defeated_this_action += 1
+		player["enemies_defeated_this_action"] = int(player.get("enemies_defeated_this_action", 0)) + 1
 		StatusEffectHandler.on_enemy_defeated(self, target_index)
 		_log("%s is defeated." % enemy["name"])
+		if damage_type != "redirected":
+			_trigger_passives("enemy_defeated_by_attack")
 
 
 func _deal_aoe_damage(damage: int) -> void:
@@ -845,15 +1134,50 @@ func _gain_focus(amount: int, timing: String) -> void:
 	_log("Gain %d Focus%s." % [amount, " next turn" if timing == "next_turn" else ""])
 
 
-func _trigger_passives(trigger_name: String) -> void:
-	PassiveHandler.trigger(self, trigger_name)
+func _gain_block(amount: int, source_name: String = "Effect", from_defensive_ability: bool = false) -> int:
+	if amount <= 0:
+		return 0
+	amount += PassiveHandler.flat_block_bonus(self, from_defensive_ability)
+	player["block"] = int(player.get("block", 0)) + amount
+	player["block_gained_this_turn"] = int(player.get("block_gained_this_turn", 0)) + amount
+	_log("%s grants %d Block." % [source_name, amount])
+	_trigger_passives("block")
+	return amount
+
+
+func _gain_block_with_action_bonus(amount: int, source_name: String, context: Dictionary) -> int:
+	if amount <= 0:
+		return 0
+	var bonus_percent := int(context.get("action_block_bonus_percent", 0))
+	if bonus_percent > 0:
+		var base_total := int(context.get("action_block_base_total", 0)) + amount
+		var bonus_total := floori(float(base_total) * float(bonus_percent) / 100.0)
+		var bonus_to_apply := bonus_total - int(context.get("action_block_bonus_applied", 0))
+		context["action_block_base_total"] = base_total
+		context["action_block_bonus_applied"] = bonus_total
+		amount += bonus_to_apply
+	var gained := _gain_block(amount, source_name, true)
+	context["block_gained_during_action"] = int(context.get("block_gained_during_action", 0)) + gained
+	return gained
+
+
+func _trigger_passives(trigger_name: String, extra_context: Dictionary = {}) -> void:
+	PassiveHandler.trigger(self, trigger_name, extra_context)
+
+
+func _passive_crit_chance_bonus(target_index: int) -> int:
+	return PassiveHandler.critical_chance_bonus(self, target_index)
+
+
+func _critical_damage(amount: int, target_index: int = -1) -> int:
+	return StatusEffectHandler.critical_damage(self, amount, target_index)
 
 
 func _count_chrome_augments() -> int:
 	var count := 0
 	for slot in SLOT_NAMES:
 		var augment: Dictionary = loadout.get(slot, {})
-		if String(augment.get("archetype", "")) == "Chrome Titan" or String(augment.get("brand", "")) == "Chrome Titan":
+		if String(augment.get("archetype", "")).contains("Chrome Titan") or String(augment.get("brand", "")) == "Chrome Titan":
 			count += 1
 	return count
 
@@ -862,6 +1186,30 @@ func _use_consumable(item_index: int = 0) -> void:
 	if ConsumableHandler.use(self, item_index):
 		_check_combat_state()
 		_refresh_ui()
+
+
+func _add_consumable(item: Dictionary, source_name: String = "Reward") -> bool:
+	if consumable_inventory.size() >= _consumable_capacity():
+		_log("%s could not be collected: consumable capacity is full (%d)." % [String(item.get("name", "Consumable")), _consumable_capacity()])
+		return false
+	consumable_inventory.append(item.duplicate(true))
+	if state == "battle":
+		_log("%s added %s to your consumables." % [source_name, String(item.get("name", "Consumable"))])
+	return true
+
+
+func _consumable_capacity() -> int:
+	var capacity := 3
+	for slot in SLOT_NAMES:
+		capacity += int(loadout.get(slot, {}).get("consumable_capacity", 0))
+	return capacity
+
+
+func _consume_nested_consumable(item_index: int, modifiers: Dictionary = {}) -> bool:
+	if item_used_this_turn:
+		_log("You have already used a consumable this turn.")
+		return false
+	return ConsumableHandler.use(self, item_index, modifiers)
 
 
 func _end_player_turn() -> void:
@@ -876,6 +1224,10 @@ func _end_player_turn() -> void:
 			_finish_run(false)
 			return
 	_log("Turn %d ends. Enemies act in initiative order." % turn_number)
+	_resolve_drone_turn()
+	if _all_enemies_defeated():
+		_on_combat_won()
+		return
 	var action_count := enemies.size()
 	for index in range(action_count):
 		if index >= enemies.size() or int(enemies[index]["hp"]) <= 0:
@@ -891,26 +1243,88 @@ func _end_player_turn() -> void:
 			_on_combat_won()
 			return
 
-	if drone_turns > 0:
-		var drone_targets: Array[int] = []
-		for index in range(enemies.size()):
-			if int(enemies[index]["hp"]) > 0:
-				drone_targets.append(index)
-		if not drone_targets.is_empty():
-			selected_target = drone_targets[rng.randi_range(0, drone_targets.size() - 1)]
-			_deal_damage_to_target(drone_damage)
-			_log("Ghostwave Drone deals %d damage." % drone_damage)
-			if _all_enemies_defeated():
-				_on_combat_won()
-				return
-		drone_turns -= 1
-
 	StatusEffectHandler.finish_turn(self, player, true)
 	player["block"] = 0
 	if int(player["hp"]) <= 0:
 		_finish_run(false)
 		return
 	_begin_player_turn()
+
+
+func _resolve_drone_turn() -> void:
+	for index in range(active_drones.size() - 1, -1, -1):
+		var drone: Dictionary = active_drones[index]
+		if int(drone.get("hp", 0)) <= 0 or int(drone.get("turns", 0)) <= 0:
+			active_drones.remove_at(index)
+			continue
+		var shield_block := int(drone.get("block", 0)) if String(drone.get("type", "")) == "shield" else 0
+		if int(drone.get("support_turns", 0)) > 0:
+			shield_block += int(drone.get("support_block", 0))
+		if shield_block > 0:
+			_gain_block(shield_block, "Shield Drone")
+		if int(drone.get("damage", 0)) > 0 and int(drone.get("last_automatic_turn", -1)) != turn_number:
+			var target := selected_target
+			if target < 0 or target >= enemies.size() or int(enemies[target].get("hp", 0)) <= 0:
+				target = _lowest_hp_enemy_index()
+			if target >= 0:
+				var drone_damage_amount := int(drone["damage"]) + int(drone.get("damage_bonus", 0)) + int(drone.get("next_attack_damage_bonus", 0))
+				if int(drone.get("support_turns", 0)) > 0:
+					drone_damage_amount += int(drone.get("support_damage_bonus", 0))
+				_deal_damage_to_target(drone_damage_amount, 0, target, "drone")
+				_log("%s Drone deals %d damage." % [String(drone.get("type", "Combat")).capitalize(), drone_damage_amount])
+				_trigger_passives("drone_attack")
+				drone["next_attack_damage_bonus"] = 0
+				drone["last_automatic_turn"] = turn_number
+		drone["turns"] = int(drone.get("turns", 0)) - 1
+		drone["support_turns"] = maxi(0, int(drone.get("support_turns", 0)) - 1)
+		if int(drone["support_turns"]) == 0:
+			drone["support_block"] = 0
+			drone["support_damage_bonus"] = 0
+		if int(drone["turns"]) <= 0:
+			active_drones.remove_at(index)
+		else:
+			active_drones[index] = drone
+		if _all_enemies_defeated():
+			return
+	if drone_turns > 0:
+		var target := selected_target
+		if target < 0 or target >= enemies.size() or int(enemies[target].get("hp", 0)) <= 0:
+			target = _lowest_hp_enemy_index()
+		if target >= 0:
+			_deal_damage_to_target(drone_damage, 0, target, "drone")
+			_log("Ghostwave Drone deals %d damage." % drone_damage)
+			_trigger_passives("drone_attack")
+		drone_turns -= 1
+
+
+func _first_living_enemy_index() -> int:
+	for index in range(enemies.size()):
+		if int(enemies[index].get("hp", 0)) > 0:
+			return index
+	return -1
+
+
+func _lowest_hp_enemy_index() -> int:
+	var lowest_index := -1
+	for index in range(enemies.size()):
+		if int(enemies[index].get("hp", 0)) <= 0:
+			continue
+		if lowest_index < 0 or int(enemies[index]["hp"]) < int(enemies[lowest_index]["hp"]):
+			lowest_index = index
+	return lowest_index
+
+
+func _damage_active_drones(amount: int) -> void:
+	if amount <= 0:
+		return
+	for index in range(active_drones.size() - 1, -1, -1):
+		var drone: Dictionary = active_drones[index]
+		drone["hp"] = maxi(0, int(drone.get("hp", 0)) - amount)
+		if int(drone["hp"]) <= 0:
+			active_drones.remove_at(index)
+			_log("%s Drone is destroyed." % String(drone.get("type", "Combat")).capitalize())
+		else:
+			active_drones[index] = drone
 
 
 func _resolve_enemy_intent(index: int) -> void:
@@ -964,6 +1378,8 @@ func _tick_enemy_statuses(index: int) -> void:
 func _player_take_damage(amount: int, ignore_block: bool = false, attacker_index: int = -1, damage_type: String = "physical") -> void:
 	if amount <= 0:
 		return
+	if attacker_index >= 0:
+		player["took_attack_damage_this_turn"] = true
 	amount = StatusEffectHandler.modify_incoming_damage(player, amount, damage_type)
 	amount = StatusEffectHandler.consume_damage_barrier(self, player, amount)
 	if amount <= 0:
@@ -981,6 +1397,11 @@ func _player_take_damage(amount: int, ignore_block: bool = false, attacker_index
 	player["last_damage_taken"] = hp_lost
 	combat_took_damage = combat_took_damage or hp_lost > 0
 	StatusEffectHandler.after_damage_to_player(self, amount, attacker_index)
+	var retaliation := int(player.get("retaliation_damage", 0))
+	if retaliation > 0 and attacker_index >= 0 and attacker_index < enemies.size() and int(enemies[attacker_index].get("hp", 0)) > 0:
+		player["retaliation_damage"] = 0
+		_deal_damage_to_target(retaliation, 0, attacker_index)
+		_log("Retribution deals %d damage." % retaliation)
 
 
 func _heal(amount: int) -> void:
@@ -1135,8 +1556,7 @@ func _claim_rewards() -> void:
 	_log("Collected %d Nanites." % int(reward_container.get("nanites", 0)))
 	var consumable: Dictionary = reward_container.get("consumable", {})
 	if not consumable.is_empty():
-		consumable_inventory.append(consumable.duplicate(true))
-		_log("Added %s to your consumables." % consumable["name"])
+		_add_consumable(consumable, "Reward")
 	for echo in reward_container.get("echoes", []):
 		_acquire_echo(echo)
 	pending_reward_augment = augment.duplicate(true)
@@ -1317,6 +1737,10 @@ func _purchase_shop_stock(stock_type: String, index: int) -> void:
 		_log("Not enough Nanites.")
 		_refresh_ui()
 		return
+	if stock_type == "Consumables" and consumable_inventory.size() >= _consumable_capacity():
+		_log("Consumable capacity is full (%d)." % _consumable_capacity())
+		_refresh_ui()
+		return
 	player["nanites"] = int(player["nanites"]) - price
 	var item: Dictionary = entry["item"]
 	match stock_type:
@@ -1326,8 +1750,7 @@ func _purchase_shop_stock(stock_type: String, index: int) -> void:
 		"Echoes":
 			_acquire_echo(item)
 		"Consumables":
-			consumable_inventory.append(item.duplicate(true))
-			_log("Bought %s." % String(item["name"]))
+			_add_consumable(item, "Purchased")
 	stock.remove_at(index)
 	_refresh_ui()
 
@@ -1394,8 +1817,12 @@ func _buy_shop_item(item_name: String, cost: int) -> void:
 		_refresh_ui()
 		return
 	if item_name == "Nanite Injection Vial":
+		if consumable_inventory.size() >= _consumable_capacity():
+			_log("Consumable capacity is full (%d)." % _consumable_capacity())
+			_refresh_ui()
+			return
 		player["nanites"] = int(player["nanites"]) - cost
-		consumable_inventory.append(FloorData.consumables()[0].duplicate(true))
+		_add_consumable(FloorData.consumables()[0], "Purchased")
 		_log("Bought %s for %d Nanites." % [item_name, cost])
 		_refresh_ui()
 		return
@@ -2201,7 +2628,9 @@ func _draw_battle_ui() -> void:
 		_add_label("CORRUPTION  %d" % player["corruption"], Vector2(40, 410), Vector2(190, 12), 10, MUTED)
 
 	var encounter_title := String(current_node.get("title", "Floor 1 Encounter"))
-	var ally_text := "  ·  DRONE ALLY %dT" % drone_turns if drone_turns > 0 else ""
+	var ally_text := "  ·  DRONES %d" % active_drones.size() if not active_drones.is_empty() else ""
+	if drone_turns > 0:
+		ally_text += "  ·  GHOSTWAVE %dT" % drone_turns
 	_add_label("%s  /  TURN %02d%s" % [encounter_title.to_upper(), turn_number, ally_text], Vector2(282, 111), Vector2(940, 24), 14, GOLD)
 	if prologue_active:
 		var lesson_text := "Watch the intent resolve. Focus refreshes at your turn start; defeat the drone to continue."
@@ -2372,6 +2801,8 @@ func _draw_player_debuffs() -> void:
 
 func _draw_action_buttons(available_width: float = 762.0) -> void:
 	var categories := ["Abilities", "Consumables", "Hacks", "Overdrive / Herculean"]
+	if not pending_battle_action.is_empty():
+		categories = [battle_menu]
 	var category_width := available_width / float(categories.size())
 	for index in range(categories.size()):
 		var x := 40.0 + float(index) * category_width
@@ -2433,6 +2864,63 @@ func _set_battle_menu(category: String) -> void:
 
 func _actions_for_battle_menu() -> Array[Dictionary]:
 	var actions: Array[Dictionary] = []
+	if battle_menu == "Choose Effect":
+		actions.append({"key": "choose_scrap_damage", "title": "Deal 8 damage", "description": "Deal damage to the selected enemy.", "enabled": true})
+		actions.append({"key": "choose_scrap_block", "title": "Gain 8 Block", "description": "Gain Block instead of dealing damage.", "enabled": true})
+		actions.append({"key": "cancel_battle_choice", "title": "Cancel item", "enabled": true})
+		return actions
+	if battle_menu == "Choose Hack":
+		actions.append({"key": "choose_hacked_block", "title": "Gain 5 Block", "description": "Consume Hacked on the selected enemy for Block.", "enabled": true})
+		actions.append({
+			"key": "choose_hacked_cooldown",
+			"title": "Reduce a cooldown",
+			"description": "Consume Hacked on the selected enemy to reduce a regular ability cooldown.",
+			"enabled": not _eligible_cooldown_keys("regular").is_empty(),
+		})
+		actions.append({"key": "cancel_battle_choice", "title": "Cancel ability", "enabled": true})
+		return actions
+	if battle_menu == "Choose Target":
+		for index in _living_enemy_indices_except(selected_target):
+			actions.append({
+				"key": "choose_secondary_target:%d" % index,
+				"title": String(enemies[index].get("name", "Enemy")),
+				"description": "Apply the secondary Hacked mark to this enemy.",
+				"enabled": true,
+			})
+		actions.append({"key": "cancel_battle_choice", "title": "Cancel ability", "enabled": true})
+		return actions
+	if battle_menu == "Choose Item":
+		for index in _damage_consumable_indices():
+			var item: Dictionary = consumable_inventory[index]
+			actions.append({
+				"key": "choose_item:%d" % index,
+				"title": String(item.get("name", "Damage consumable")),
+				"description": _consumable_tooltip(item) + "\nSelect this item for the pending augment ability.",
+				"enabled": true,
+			})
+		if _pending_item_choice_is_optional():
+			actions.append({"key": "skip_item", "title": "Skip consumable", "description": "Use the ability without consuming an item.", "enabled": true})
+		actions.append({"key": "cancel_battle_choice", "title": "Cancel ability", "enabled": true})
+		return actions
+	if battle_menu == "Choose Ability":
+		var pending_ability := _pending_ability()
+		var category := "regular"
+		if pending_battle_choice == "hacked_cooldown":
+			category = "regular"
+		for effect in pending_ability.get("effects", []):
+			if String(effect.get("type", "")) == "reduce_selected_cooldown":
+				category = String(effect.get("category", "regular"))
+				break
+		for key in _eligible_cooldown_keys(category):
+			var ability_name := _cooldown_ability_name(key)
+			actions.append({
+				"key": "choose_cooldown:%s" % key,
+				"title": ability_name,
+				"description": "Select this ability's cooldown to reduce.",
+				"enabled": true,
+			})
+		actions.append({"key": "cancel_battle_choice", "title": "Cancel ability", "enabled": true})
+		return actions
 	if battle_menu == "Consumables":
 		for index in range(consumable_inventory.size()):
 			var item: Dictionary = consumable_inventory[index]
@@ -2445,7 +2933,6 @@ func _actions_for_battle_menu() -> Array[Dictionary]:
 		if consumable_inventory.is_empty():
 			actions.append({"key": "", "title": "No consumables", "enabled": false})
 		return actions
-
 	if battle_menu == "Abilities":
 		for action_key in ["punch", "block"]:
 			var base_action: Dictionary = FloorData.base_actions()[action_key]
@@ -2498,8 +2985,50 @@ func _actions_for_battle_menu() -> Array[Dictionary]:
 	return actions
 
 
+func _pending_item_choice_is_optional() -> bool:
+	var ability := _pending_ability()
+	for effect in ability.get("effects", []):
+		if String(effect.get("type", "")) == "consume_damage_consumable" and bool(effect.get("optional", false)):
+			return true
+	return false
+
+
+func _is_scrap_charge_action(action_key: String) -> bool:
+	var item_index := int(action_key.get_slice(":", 1))
+	if item_index < 0 or item_index >= consumable_inventory.size():
+		return false
+	for effect in consumable_inventory[item_index].get("effects", []):
+		if effect is Dictionary and String(effect.get("type", "")) == "scrap_charge_choice":
+			return true
+	return false
+
+
+func _pending_ability() -> Dictionary:
+	var parts := pending_battle_action.split(":")
+	if parts.size() != 3:
+		return {}
+	var augment: Dictionary = loadout.get(String(parts[1]), {})
+	var index := int(parts[2])
+	if index < 0 or index >= augment.get("abilities", []).size():
+		return {}
+	return augment["abilities"][index]
+
+
+func _cooldown_ability_name(key: String) -> String:
+	var parts := key.split(":")
+	if parts.size() != 2:
+		return key
+	var augment: Dictionary = loadout.get(String(parts[0]), {})
+	var index := int(parts[1])
+	if index < 0 or index >= augment.get("abilities", []).size():
+		return key
+	return String(augment["abilities"][index].get("name", key))
+
+
 func _describe_ability(ability: Dictionary) -> String:
 	var lines := ["Focus cost: %d · Cooldown: %d turns" % [int(ability.get("cost", 0)), int(ability.get("cooldown", 0))]]
+	if bool(ability.get("requires_hacked", false)):
+		lines.append("Requires the selected enemy to be Hacked.")
 	if bool(ability.get("herculean", false)):
 		lines.append("Herculean: requires Max HP increased by %d%% (currently +%d%%)." % [
 			int(ability.get("requires_max_hp_percent", 0)),
@@ -2575,6 +3104,18 @@ func _describe_effects(effects: Array) -> String:
 			"damage":
 				var target_text := "all living enemies" if String(effect.get("target", "selected")) == "all" else "the selected enemy"
 				var line := "Deal %d damage to %s." % [amount, target_text]
+				if bool(effect.get("split_total", false)):
+					line = "Deal %d total damage, split among all living enemies." % amount
+				if bool(effect.get("repeat_per_hacked_enemy_before", false)):
+					line += " Repeat the damage once per enemy Hacked before the action, up to %d repeats." % int(effect.get("max_repeats", 3))
+				if int(effect.get("bonus_if_target_was_hacked", 0)) > 0:
+					line += " Gain +%d damage if the target was already Hacked." % int(effect["bonus_if_target_was_hacked"])
+				if int(effect.get("bonus_if_target_hp_below", 0)) > 0:
+					line += " Gain +%d damage against targets below %d%% HP." % [int(effect["bonus_if_target_hp_below"]), int(effect.get("threshold", 50))]
+				if int(effect.get("bonus_if_actor_hp_below", 0)) > 0:
+					line += " Gain +%d damage while below %d%% HP." % [int(effect["bonus_if_actor_hp_below"]), int(effect.get("threshold", 50))]
+				if int(effect.get("bonus_if_prior_attack", 0)) > 0:
+					line += " Gain +%d damage if you attacked earlier this turn." % int(effect["bonus_if_prior_attack"])
 				var damage_type := String(effect.get("damage_type", ""))
 				if not damage_type.is_empty():
 					line += " Damage type: %s." % damage_type.capitalize()
@@ -2609,7 +3150,112 @@ func _describe_effects(effects: Array) -> String:
 				var chrome_bonus := int(effect.get("block_per_chrome_augment", 0))
 				if chrome_bonus > 0:
 					block_line += " Gain %d Block per equipped Chrome augment." % chrome_bonus
+				var overdrive_bonus := int(effect.get("bonus_if_overdrive_used", 0))
+				if overdrive_bonus > 0:
+					block_line += " Gain %d bonus Block if you used Overdrive this turn." % overdrive_bonus
+				var combat_overdrive_bonus := int(effect.get("bonus_if_overdrive_used_combat", 0))
+				if combat_overdrive_bonus > 0:
+					block_line += " Gain %d bonus Block if you used Overdrive earlier this combat." % combat_overdrive_bonus
 				descriptions.append(block_line + conditional_suffix)
+			"block_to_damage":
+				descriptions.append("Convert up to %d of your Block into damage against the selected enemy.%s" % [amount, conditional_suffix])
+			"block_from_missing_hp_percent":
+				descriptions.append("Gain Block equal to %d%% of your missing HP, up to %d.%s" % [amount, int(effect.get("max_amount", 999)), conditional_suffix])
+			"self_damage_percent_current":
+				descriptions.append("Pay %d%% of your current HP, without dropping below 1 HP.%s" % [amount, conditional_suffix])
+			"damage_if_target_was_hacked":
+				descriptions.append("Deal %d damage to each Hacked target.%s" % [amount, conditional_suffix])
+			"repeat_damage_to_hacked":
+				descriptions.append("Deal %d damage %d times to the selected enemy if it is Hacked.%s" % [amount, int(effect.get("count", 1)), conditional_suffix])
+			"damage_from_block_gained":
+				descriptions.append("Deal %d%% of the Block gained earlier this turn, before this action, as damage (up to %d).%s" % [int(effect.get("percent", 100)), int(effect.get("max_amount", 999)), conditional_suffix])
+			"block_per_kill":
+				descriptions.append("Gain %d Block per enemy defeated by this action, up to %d.%s" % [amount, int(effect.get("max_amount", 999)), conditional_suffix])
+			"store_block_retaliation":
+				descriptions.append("Store %d%% of Block gained earlier this turn as retaliation damage, up to %d.%s" % [int(effect.get("percent", 0)), int(effect.get("max_amount", 999)), conditional_suffix])
+			"next_attack_damage_bonus_percent":
+				descriptions.append("Your next damaging attack deals +%d%% damage.%s" % [amount, conditional_suffix])
+			"next_attack_damage_flat":
+				descriptions.append("Your next damaging attack deals +%d damage.%s" % [amount, conditional_suffix])
+			"next_block_bonus_percent":
+				descriptions.append("Block from your next defensive ability is increased by %d%%, rounded down, for %d turns. Passive and consumable Block is unaffected.%s" % [amount, int(effect.get("duration", 2)), conditional_suffix])
+			"next_hack_damage_bonus_percent":
+				descriptions.append("Your next Hack that deals damage gains +%d%% damage for %d turn(s).%s" % [amount, int(effect.get("duration", 1)), conditional_suffix])
+			"next_hack_damage_from_block":
+				descriptions.append("Your next damaging Hack gains damage equal to %d%% of your current Block, up to %d, for %d turn(s).%s" % [int(effect.get("percent", 0)), int(effect.get("max_amount", 10)), int(effect.get("duration", 1)), conditional_suffix])
+			"focus_if_next_hack_hits":
+				descriptions.append("If your next Hack affects at least %d enemies within %d turn(s), gain %d Focus." % [int(effect.get("min_targets", 1)), int(effect.get("duration", 1)), amount])
+			"reduce_next_attack_damage":
+				descriptions.append("Reduce the target's next attack damage by %d%%.%s" % [amount, conditional_suffix])
+			"stun_or_boss_reduction":
+				descriptions.append("If the selected enemy is Hacked, Stun its next attack; bosses instead deal %d%% less damage on their next attack.%s" % [int(effect.get("boss_reduction", 25)), conditional_suffix])
+			"arm_attack_redirect":
+				var fallback_block := int(effect.get("fallback_block", 0))
+				var fallback_text := " If no valid target remains, gain %d additional Block instead." % fallback_block if fallback_block > 0 else ""
+				descriptions.append("Redirect the next single-target enemy attack to the selected enemy; all-target attacks are unaffected.%s%s" % [fallback_text, conditional_suffix])
+			"arm_hacked_consumable_bonus":
+				descriptions.append("Your next damage consumable deals +%d damage to the selected Hacked enemy.%s" % [amount, conditional_suffix])
+			"arm_consumable_modifier":
+				var modifier := String(effect.get("modifier", "bonus_damage")).replace("_", " ")
+				var item_text := "next eligible damage consumable"
+				if bool(effect.get("choose_item", false)):
+					item_text = "chosen single-target damage consumable"
+				descriptions.append("Arm the %s with %s +%d.%s" % [item_text, modifier, amount, conditional_suffix])
+			"consume_damage_consumable":
+				var item_bonus := int(effect.get("bonus_damage", 0))
+				var item_bonus_text := " and add %d damage to the selected enemy" % item_bonus if item_bonus > 0 else ""
+				descriptions.append("Optionally consume one chosen single-target damage consumable%s.%s" % [item_bonus_text, conditional_suffix])
+			"consume_hacked_choice":
+				descriptions.append("Consume Hacked on the selected enemy to gain %d Block or reduce a regular ability cooldown by %d." % [int(effect.get("block", 5)), int(effect.get("cooldown_reduction", 1))])
+			"create_scrap_charge":
+				descriptions.append("Create one Scrap Charge if you are not already holding one and have inventory capacity.%s" % conditional_suffix)
+			"scrap_charge_choice":
+				descriptions.append("Choose to deal %d damage to one enemy or gain %d Block.%s" % [int(effect.get("damage", 8)), int(effect.get("block", 8)), conditional_suffix])
+			"reduce_selected_cooldown":
+				descriptions.append("Choose an eligible ability cooldown to reduce by %d turn(s).%s" % [amount, conditional_suffix])
+			"reduce_regular_cooldowns":
+				descriptions.append("Reduce up to %d regular ability cooldown(s) by %d turn(s).%s" % [int(effect.get("count", 999)), amount, conditional_suffix])
+			"reset_regular_cooldowns":
+				descriptions.append("Reset up to %d regular ability cooldown(s).%s" % [int(effect.get("count", 999)), conditional_suffix])
+			"reduce_next_overdrive_cooldown":
+				descriptions.append("Reduce your next Overdrive cooldown by %d turn(s).%s" % [amount, conditional_suffix])
+			"empower_next_overdrive":
+				descriptions.append("Your next Overdrive deals +%d%% damage.%s" % [amount, conditional_suffix])
+			"deploy_combat_drone":
+				descriptions.append("Deploy a %s drone with %d HP for %d turns; it deals %d damage each turn." % [String(effect.get("drone_type", "gun")).capitalize(), int(effect.get("hp", 12)), int(effect.get("duration", 3)), int(effect.get("damage", 0))])
+			"deploy_drones_to_capacity":
+				descriptions.append("Deploy drones up to the two-drone capacity; each deals %d damage immediately and on later turns." % int(effect.get("damage", 0)))
+			"command_drones":
+				descriptions.append("Command every non-Shield Drone to deal %d%% of its attack damage.%s" % [int(effect.get("damage_percent", 50)), conditional_suffix])
+			"repair_drone":
+				descriptions.append("Restore up to %d HP to one active drone.%s" % [int(effect.get("heal", 5)), conditional_suffix])
+			"repair_and_empower_drone":
+				descriptions.append("Restore up to %d HP to one drone and empower its next automatic attack by %d damage.%s" % [int(effect.get("heal", 5)), int(effect.get("damage_bonus", 0)), conditional_suffix])
+			"support_drones":
+				descriptions.append("For %d turns, active drones gain +%d damage and grant %d Block per turn.%s" % [int(effect.get("duration", 1)), int(effect.get("damage_bonus", 0)), int(effect.get("block", 0)), conditional_suffix])
+			"fuse_drones":
+				descriptions.append("Fuse two active drones into one %d-damage Fusion Drone; if fewer than two are active, deploy one when a slot is open.%s" % [int(effect.get("damage", 10)), conditional_suffix])
+			"skyfall_drones":
+				descriptions.append("Each active drone deals damage equal to its current HP to all enemies, capped at %d per enemy, then is removed.%s" % [int(effect.get("damage_cap", 24)), conditional_suffix])
+			"hack_attackers_this_turn":
+				descriptions.append("After they attack, apply Hacked for %d turn(s) to enemies that attacked you this turn.%s" % [int(effect.get("duration", 1)), conditional_suffix])
+			"grant_common_consumable":
+				descriptions.append("Gain one random Common consumable if inventory capacity allows.%s" % conditional_suffix)
+			"flat_damage_bonus":
+				var flat_bonus := int(effect.get("amount", 0))
+				if int(effect.get("amount_per_attack", 0)) > 0:
+					flat_bonus = int(effect.get("amount_per_attack", 0))
+					descriptions.append("Deal +%d damage per earlier attack this turn, up to +%d.%s" % [flat_bonus, int(effect.get("max_amount", 999)), conditional_suffix])
+				else:
+					descriptions.append("Deal +%d damage.%s" % [flat_bonus, conditional_suffix])
+			"flat_block_bonus":
+				descriptions.append("Gain +%d Block.%s" % [amount, conditional_suffix])
+			"crit_chance_percent":
+				descriptions.append("Gain +%d%% critical-hit chance.%s" % [amount, conditional_suffix])
+			"consumable_damage_bonus_percent":
+				descriptions.append("Damage consumables deal +%d%% direct damage, rounded down.%s" % [amount, conditional_suffix])
+			"repeat_consumable_damage":
+				descriptions.append("The first direct damage instance of a damage consumable repeats for %d%% damage.%s" % [int(effect.get("percent", 0)), conditional_suffix])
 			"heal":
 				var mode := String(effect.get("mode", "flat"))
 				var heal_text := "%d HP" % amount
@@ -2639,6 +3285,10 @@ func _describe_effects(effects: Array) -> String:
 						status_text += " Targets all living enemies."
 					elif target_mode == "random_enemy":
 						status_text += " Targets a random living enemy."
+					elif target_mode == "selected_other":
+						status_text += " Choose a different living enemy from the selected target."
+					elif target_mode == "above_hp_percent":
+						status_text += " Targets all living enemies above %d%% HP." % int(effect.get("threshold", 75))
 					elif target_mode == "player" or target_mode == "self":
 						status_text += " Targets you."
 					if bool(effect.get("chrome_only", false)):
@@ -2648,7 +3298,7 @@ func _describe_effects(effects: Array) -> String:
 						status_text += " Each target has a %d%% chance to resist." % resist_chance
 					descriptions.append(status_text + conditional_suffix)
 			"self_damage":
-				descriptions.append("Lose %d HP.%s" % [amount, conditional_suffix])
+				descriptions.append("Pay %d HP without dropping below 1 HP.%s" % [amount, conditional_suffix])
 			"focus":
 				var duration := int(effect.get("duration", 0))
 				var focus_line := "Gain %d Focus%s." % [amount, " next turn" if String(effect.get("timing", "immediate")) == "next_turn" else ""]

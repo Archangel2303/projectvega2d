@@ -33,12 +33,12 @@ func _run() -> void:
 		var tiered_count := _prototype_rarity_total(rarity, TIERED_CAPS)
 		print("%-10s %-9d %-16d %d" % [rarity, current_count, common_only_count, tiered_count])
 	print("TOTAL      %-9d %-16d %d" % [current_total, common_only_total, tiered_total])
-	print("Three acquired Common augments: 6 current actions versus 3 with either prototype.")
+	print("Three acquired Common augments: 6 regular actions versus 3 at the Common cap; special moves remain additive.")
 
-	if current_total != 40 or common_only_total != 33 or tiered_total != 33:
+	if FloorData.augments().size() != 48 or current_total != 130 or common_only_total != 116 or tiered_total != 116:
 		push_error(
-			"Prototype totals changed unexpectedly: current=%d common-only=%d tiered=%d."
-			% [current_total, common_only_total, tiered_total]
+			"Catalog or prototype totals changed unexpectedly: augments=%d current=%d common-only=%d tiered=%d."
+			% [FloorData.augments().size(), current_total, common_only_total, tiered_total]
 		)
 		quit(1)
 		return

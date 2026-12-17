@@ -39,6 +39,24 @@ static func passes(context: Dictionary, condition: Dictionary) -> bool:
 	if condition.has("target_chrome"):
 		if target.is_empty() or not bool(target.get("chrome", false)):
 			return false
+	if condition.has("target_was_hacked"):
+		if bool(context.get("target_was_hacked", false)) != bool(condition["target_was_hacked"]):
+			return false
+	if condition.has("target_was_not_hacked"):
+		if bool(context.get("target_was_hacked", false)):
+			return false
+	if condition.has("critical_hit") and bool(context.get("critical_hit_happened", false)) != bool(condition["critical_hit"]):
+		return false
+	if condition.has("took_attack_damage_this_turn") and not bool(actor.get("took_attack_damage_this_turn", false)):
+		return false
+	if condition.has("overdrive_used_this_turn") and not bool(actor.get("overdrive_used_this_turn", false)):
+		return false
+	if condition.has("any_enemy_hacked") and not game._any_enemy_hacked():
+		return false
+	if condition.has("applied_hacked_targets_at_least") and int(context.get("applied_hacked_targets", 0)) < int(condition["applied_hacked_targets_at_least"]):
+		return false
+	if condition.has("living_enemy_count_at_least") and _living_enemy_count(enemies) < int(condition["living_enemy_count_at_least"]):
+		return false
 	return true
 
 

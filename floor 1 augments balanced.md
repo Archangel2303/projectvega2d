@@ -1177,31 +1177,17 @@ a balance blocker. The ability-cap toggle remains enabled by default for
 testing and reversible; Common/Uncommon/Rare expose 1/2/3 regular moves in
 authored order, with every Herculean/Overdrive move additional.
 
-### Implementation contract for the testing patch
+### Implementation status
 
-The records above are now numerically and behaviorally specified, but the
-existing runtime cannot execute every new effect yet. The testing patch will
-need:
-
-1. Selectable cooldown changes, next-attack/Hack bonuses, temporary damage
-   reduction, and a one-action Stun with the boss rule defined above.
-2. Drone records with HP, lifetime, targeting, end-of-turn actions, explicit
-   command actions, and the shared two-drone cap.
-3. Consumable inventory capacity, chosen-item consumption, damage-only
-   consumable modifiers/repeat, Scrap Charge creation, and Elite-entry reward
-   handling with the caps above.
-4. Single-attack redirection and Block-effect amplification for the next
-   defensive ability only.
-5. UI/log previews for HP payments, altered consumables, targeted cooldown
-   changes, redirected attacks, and drone actions.
-6. Content validation for effect-specific required fields and a deterministic
-   test for each new effect, in addition to the existing smoke suite.
-
-This is the deliberate boundary between a **ready-to-implement testing
-specification** and a gameplay patch: do not silently approximate an
-unsupported effect with a different mechanic. Damage described here is
-ordinary damage and uses the existing Block rules unless it explicitly says
-otherwise.
+The runtime testing patch has been authored against the behaviors specified
+above, with smoke coverage for the catalog and key combat interactions. The
+confirmed starting consumable inventory capacity is **3 slots**; Scrap Goggles
+adds one slot. Godot 4.6 parse checks pass for the game and smoke-test scripts,
+and the augment rarity prototype passes. The combat architecture and Floor One
+smoke scripts exited without errors but did not print their completion
+messages, so those runtime tests are not yet confirmed. Damage described here
+is ordinary damage and uses the existing Block rules unless it explicitly
+says otherwise.
 
 ## Build paths this pool should support
 

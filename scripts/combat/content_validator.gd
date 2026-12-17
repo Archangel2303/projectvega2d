@@ -3,7 +3,10 @@ extends RefCounted
 const EffectExecutor = preload("res://scripts/combat/effect_executor.gd")
 const StatusEffectHandler = preload("res://scripts/combat/status_effect_handler.gd")
 
-const PASSIVE_ONLY_EFFECTS := ["damage_bonus_percent"]
+const PASSIVE_ONLY_EFFECTS := [
+	"damage_bonus_percent", "flat_damage_bonus", "flat_block_bonus",
+	"consumable_damage_bonus_percent", "repeat_consumable_damage", "crit_chance_percent",
+]
 
 
 static func validate(augments: Array, consumables: Array, base_actions: Dictionary) -> Array[String]:
@@ -74,3 +77,17 @@ static func _validate_effects(effects: Array, container_name: String, errors: Ar
 				errors.append("%s applies a status without naming one." % container_name)
 			elif operation == "apply" and not StatusEffectHandler.supports_status(String(effect.get("status", ""))):
 				errors.append("%s applies unknown status '%s'." % [container_name, effect.get("status", "")])
+			if operation == "apply":
+				var target_mode := String(effect.get("target", "selected"))
+				if target_mode not in ["selected", "selected_other", "all", "random_enemy", "above_hp_percent", "player", "self"]:
+					errors.append("%s uses unsupported status target '%s'." % [container_name, target_mode])
+				if target_mode == "above_hp_percent" and not effect.has("threshold"):
+					errors.append("%s uses an HP-threshold status target without a threshold." % container_name)
+		if effect_type == "arm_consumable_modifier":
+			if not effect.has("modifier") or not effect.has("amount"):
+				errors.append("%s arms a consumable modifier without naming its modifier and amount." % container_name)
+			if bool(effect.get("choose_item", false)) and not bool(effect.get("single_target_only", false)):
+				errors.append("%s chooses a consumable without limiting it to single-target damage items." % container_name)
+		if effect_type == "deploy_combat_drone":
+			if int(effect.get("hp", 0)) <= 0 or int(effect.get("duration", 0)) <= 0 or int(effect.get("damage", 0)) < 0:
+				errors.append("%s deploys a drone with invalid HP, damage, or duration." % container_name)

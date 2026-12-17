@@ -177,8 +177,7 @@ static func overdrive_used(game: Control, effects: Array, context: Dictionary, c
 
 
 static func _grant_block(game: Control, amount: int, source_name: String) -> void:
-	game.player["block"] = int(game.player.get("block", 0)) + amount
-	game._log("%s grants %d Block." % [source_name, amount])
+	game._gain_block(amount, source_name)
 
 
 static func _hp_below(actor: Dictionary, percent: int) -> bool:

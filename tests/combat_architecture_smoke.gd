@@ -46,11 +46,13 @@ func _run() -> void:
 
 	var prototype_total := 0
 	var prototype_by_rarity := {"Common": 0, "Uncommon": 0, "Rare": 0}
+	var augment_count_by_rarity := {"Common": 0, "Uncommon": 0, "Rare": 0}
 	var capped_augment: Dictionary = {}
 	var hidden_ability_index := -1
 	for augment in FloorData.augments():
 		var abilities: Array = augment.get("abilities", [])
 		var available_indices: Array = game.call("_augment_ability_indices", augment)
+		augment_count_by_rarity[String(augment.get("rarity", ""))] += 1
 		prototype_total += available_indices.size()
 		prototype_by_rarity[String(augment.get("rarity", ""))] += available_indices.size()
 		for ability_index in range(abilities.size()):
@@ -63,11 +65,17 @@ func _run() -> void:
 			):
 				capped_augment = augment
 				hidden_ability_index = ability_index
-	if not _expect(prototype_total == 33, "The tiered rarity cap should expose 33 of the catalog's 40 abilities, with special moves additive to rarity caps."):
+	if not _expect(
+		FloorData.augments().size() == 48
+		and augment_count_by_rarity == {"Common": 18, "Uncommon": 16, "Rare": 14},
+		"The complete Floor One catalog should contain 48 augments split 18 Common, 16 Uncommon, and 14 Rare."
+	):
+		return
+	if not _expect(prototype_total == 116, "The tiered rarity cap should expose 116 of the catalog's 130 abilities, with special moves additive to rarity caps."):
 		return
 	if not _expect(
-		prototype_by_rarity == {"Common": 7, "Uncommon": 15, "Rare": 11},
-		"The tiered rarity cap should expose 7 Common, 15 Uncommon, and 11 Rare abilities."
+		prototype_by_rarity == {"Common": 24, "Uncommon": 42, "Rare": 50},
+		"The tiered rarity cap should expose 24 Common, 42 Uncommon, and 50 Rare abilities."
 	):
 		return
 	for augment in FloorData.augments():
@@ -137,7 +145,8 @@ func _run() -> void:
 				for other_slot in ["Head", "Torso", "Right Arm", "Left Leg", "Right Leg", "Core", "Extra 1", "Extra 2", "Extra 3"]:
 					if other_slot != slot:
 						loadout[other_slot] = {"softcap": 18}
-			game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+			var test_enemies: Array = FloorData.encounters()[0]["enemies"].duplicate(true)
+			game.set("enemies", test_enemies)
 			game.set("selected_target", 0)
 			var player: Dictionary = game.get("player")
 			player["base_max_hp"] = 100
@@ -148,11 +157,203 @@ func _run() -> void:
 			player["damage_buff_turns"] = 0
 			player["status_effects"] = {}
 			player["next_skill_damage_bonus_percent"] = 0
+			player["overdrive_used_this_turn"] = false
+			player["overdrive_used_this_combat"] = false
+			player["next_consumable_modifiers"] = {}
+			game.get("active_drones").clear()
+			game.get("consumable_inventory").clear()
+			game.set("item_used_this_turn", false)
+			game.set("selected_consumable_index", -1)
+			game.set("selected_secondary_target", 1)
 			var cooldowns: Dictionary = game.get("cooldowns")
 			cooldowns.clear()
+			var ability: Dictionary = augment["abilities"][ability_index]
+			var choose_damage_item := false
+			var needs_hacked := bool(ability.get("requires_hacked", false))
+			for effect in ability.get("effects", []):
+				if not effect is Dictionary:
+					continue
+				choose_damage_item = choose_damage_item or String(effect.get("type", "")) == "consume_damage_consumable" or (String(effect.get("type", "")) == "arm_consumable_modifier" and bool(effect.get("choose_item", false)))
+				needs_hacked = needs_hacked or bool(effect.get("requires_hacked", false))
+			if needs_hacked:
+				StatusEffectHandler.apply_to_actor(test_enemies[0], "hacked", 2)
+			if choose_damage_item:
+				game.get("consumable_inventory").append(FloorData.consumables()[4].duplicate(true))
+				game.set("selected_consumable_index", 0)
 			var action_key := "augment:%s:%d" % [slot, ability_index]
 			if not _expect(CombatActionHandler.perform(game, action_key), "Ability should resolve from its effect data: %s." % augment["abilities"][ability_index]["name"]):
 				return
+
+	game.set("state", "battle")
+	game.set("loadout", _empty_loadout())
+	game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+	game.set("selected_target", 0)
+	var player_state: Dictionary = game.get("player")
+	player_state["status_effects"] = {}
+	player_state["focus"] = 1
+	StatusEffectHandler.apply_to_actor(player_state, "hacked", 1)
+	var hacked_action_target_hp := int(game.get("enemies")[0]["hp"])
+	if not _expect(
+		CombatActionHandler.perform(game, "punch")
+		and int(player_state["focus"]) == 0
+		and int(game.get("enemies")[0]["hp"]) == hacked_action_target_hp - 5,
+		"Hacked is a setup mark and must not cancel the player's action or refund Focus."
+	):
+		return
+
+	var interference_arm := _find_augment("Interference Arm")
+	var chain_loadout := _empty_loadout()
+	chain_loadout["Left Arm"] = interference_arm.duplicate(true)
+	game.set("loadout", chain_loadout)
+	game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+	game.set("selected_target", 0)
+	game.set("selected_secondary_target", -1)
+	player_state["status_effects"] = {}
+	player_state["focus"] = 3
+	game.get("cooldowns").clear()
+	game.call("_perform_action", "augment:Left Arm:1")
+	if not _expect(String(game.get("battle_menu")) == "Choose Target", "Static Chain should request a player-selected second living target."):
+		return
+	var secondary_choices: Array = game.call("_actions_for_battle_menu")
+	if not _expect(secondary_choices.size() >= 2 and String(secondary_choices[0].get("key", "")) == "choose_secondary_target:1", "Static Chain should list the other living enemy as a selectable target."):
+		return
+	game.call("_perform_action", "choose_secondary_target:1")
+	if not _expect(
+		int(game.get("enemies")[0].get("hacked", 0)) > 0
+		and int(game.get("enemies")[1].get("hacked", 0)) > 0,
+		"Static Chain should apply Hacked to its selected target and the player's chosen secondary target."
+	):
+		return
+
+	var impact_echo := _find_augment("Impact Echo Helm")
+	var block_loadout := _empty_loadout()
+	block_loadout["Head"] = impact_echo.duplicate(true)
+	game.set("loadout", block_loadout)
+	game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+	game.set("selected_target", 0)
+	player_state["block"] = 0
+	player_state["focus"] = 3
+	player_state["status_effects"] = {}
+	game.get("cooldowns").clear()
+	if not _expect(CombatActionHandler.perform(game, "augment:Head:1"), "Sensor Ping should arm its defensive-ability Block bonus."):
+		return
+	if not _expect(int(game.call("_gain_block", 10, "Unrelated Block")) == 10 and int(player_state.get("next_block_bonus_percent", 0)) == 25, "Non-ability Block should neither be amplified nor trigger the defensive passive or consume Sensor Ping."):
+		return
+	game.set("loadout", block_loadout)
+	player_state["block"] = 0
+	player_state["focus"] = 3
+	game.get("passive_turn_triggers").clear()
+	if not _expect(CombatActionHandler.perform(game, "augment:Head:0") and int(player_state["block"]) == 14, "Sensor Ping should increase the next defensive ability's Block by 25%, rounded down, while keeping its +2 passive bonus unamplified."):
+		return
+	if not _expect(int(player_state.get("next_block_bonus_percent", 0)) == 0, "Sensor Ping should be consumed by the first qualifying defensive ability."):
+		return
+
+	var drone_hub := _find_augment("Basic Drone Hub")
+	var drone_loadout := _empty_loadout()
+	drone_loadout["Torso"] = drone_hub.duplicate(true)
+	game.set("loadout", drone_loadout)
+	game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+	game.set("selected_target", 0)
+	player_state["status_effects"] = {}
+	player_state["focus"] = 3
+	game.get("active_drones").clear()
+	game.get("cooldowns").clear()
+	if not _expect(CombatActionHandler.perform(game, "augment:Torso:0") and game.get("active_drones").size() == 1, "Deploy Gun Drone should work with only the Basic Drone Hub equipped."):
+		return
+	var ping_target_hp := int(game.get("enemies")[0]["hp"])
+	if not _expect(CombatActionHandler.perform(game, "augment:Torso:1") and int(game.get("enemies")[0]["hp"]) == ping_target_hp - 2, "Ping Command should command an active damage drone for half damage."):
+		return
+	game.get("active_drones").append(game.get("active_drones")[0].duplicate(true))
+	player_state["focus"] = 3
+	game.get("cooldowns").clear()
+	if not _expect(not CombatActionHandler.perform(game, "augment:Torso:0") and int(player_state["focus"]) == 3, "The shared two-drone capacity should block extra deployments before spending Focus."):
+		return
+
+	var satchel := _find_augment("Satchel of Tricks")
+	var satchel_loadout := _empty_loadout()
+	satchel_loadout["Torso"] = satchel.duplicate(true)
+	game.set("loadout", satchel_loadout)
+	game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+	game.set("selected_target", 0)
+	game.set("consumable_inventory", [FloorData.consumables()[4].duplicate(true)])
+	game.set("selected_consumable_index", -1)
+	player_state["focus"] = 3
+	player_state["status_effects"] = {}
+	game.set("item_used_this_turn", false)
+	game.get("cooldowns").clear()
+	game.call("_perform_action", "augment:Torso:0")
+	if not _expect(String(game.get("battle_menu")) == "Choose Item", "Quick Mix should prompt the player to choose a damage consumable."):
+		return
+	game.call("_perform_action", "choose_item:0")
+	var armed_modifier: Dictionary = player_state.get("next_consumable_modifiers", {})
+	if not _expect(String(armed_modifier.get("selected_item_name", "")) == "Data Spike", "Quick Mix should bind its bonus to the chosen consumable."):
+		return
+	var quick_mix_target_hp := int(game.get("enemies")[0]["hp"])
+	game.call("_use_consumable", 0)
+	if not _expect(
+		int(game.get("enemies")[0]["hp"]) == quick_mix_target_hp - 16
+		and player_state.get("next_consumable_modifiers", {}).is_empty(),
+		"Quick Mix should add its damage to the chosen item once, then consume the modifier."
+	):
+		return
+
+	if not _expect(int(game.call("_consumable_capacity")) == 3, "Base consumable capacity should be three."):
+		return
+	var scrap_goggles := _find_augment("Scrap Goggles")
+	var capacity_loadout := _empty_loadout()
+	capacity_loadout["Head"] = scrap_goggles.duplicate(true)
+	game.set("loadout", capacity_loadout)
+	if not _expect(int(game.call("_consumable_capacity")) == 4, "Scrap Goggles should add one consumable inventory slot."):
+		return
+
+	var dampener_boots := _find_augment("Pulse Dampener Boots")
+	var redirect_loadout := _empty_loadout()
+	redirect_loadout["Left Leg"] = dampener_boots.duplicate(true)
+	game.set("loadout", redirect_loadout)
+	game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+	game.set("selected_target", 1)
+	player_state["hp"] = 100
+	player_state["block"] = 0
+	player_state["focus"] = 3
+	player_state["status_effects"] = {}
+	game.get("cooldowns").clear()
+	if not _expect(CombatActionHandler.perform(game, "augment:Left Leg:0"), "Redirect Circuit should arm its selected redirect target."):
+		return
+	game.get("enemies")[0]["intent"] = {"kind": "attack", "label": "Test Attack", "damage": 6}
+	var redirected_target_hp := int(game.get("enemies")[1]["hp"])
+	EnemyActionExecutor.execute(game, 0)
+	if not _expect(
+		int(game.get("enemies")[1]["hp"]) == redirected_target_hp - 6
+		and int(player_state["hp"]) == 100
+		and not bool(player_state.get("attack_redirect_armed", false)),
+		"Redirect Circuit should redirect one single-target attack to the chosen other enemy."
+	):
+		return
+	game.get("cooldowns")["Left Leg:0"] = 0
+	player_state["focus"] = 3
+	game.set("selected_target", 1)
+	if not _expect(CombatActionHandler.perform(game, "augment:Left Leg:0"), "Redirect Circuit should be reusable after its cooldown is cleared."):
+		return
+	game.get("enemies")[0]["intent"] = {"kind": "aoe", "label": "Test Sweep", "damage": 10}
+	EnemyActionExecutor.execute(game, 0)
+	if not _expect(bool(player_state.get("attack_redirect_armed", false)), "All-target attacks should not consume an armed single-target redirect."):
+		return
+
+	var titan_arm := _find_augment("Titan's Last Resort")
+	var titan_loadout := _empty_loadout()
+	titan_loadout["Left Arm"] = titan_arm.duplicate(true)
+	game.set("loadout", titan_loadout)
+	game.set("enemies", FloorData.encounters()[0]["enemies"].duplicate(true))
+	game.set("selected_target", 0)
+	player_state["hp"] = 3
+	player_state["max_hp"] = 100
+	player_state["base_max_hp"] = 100
+	player_state["focus"] = 3
+	player_state["status_effects"] = {}
+	player_state["next_attack_damage_flat"] = 0
+	game.get("cooldowns").clear()
+	if not _expect(CombatActionHandler.perform(game, "augment:Left Arm:2") and int(player_state["hp"]) == 1 and int(player_state["next_attack_damage_flat"]) == 5, "HP-cost passives should preserve 1 HP and grant the next attack bonus without stacking."):
+		return
 
 	var exo_arm_loadout := _empty_loadout()
 	exo_arm_loadout["Left Arm"] = FloorData.augments()[0].duplicate(true)
@@ -223,7 +424,7 @@ func _run() -> void:
 	game.set("enemies", enemies)
 	game.set("loadout", _empty_loadout())
 	game.set("consumable_inventory", [FloorData.consumables()[7].duplicate(true)])
-	var player_state: Dictionary = game.get("player")
+	player_state = game.get("player")
 	player_state["hp"] = 100
 	player_state["damage_buff"] = 0
 	player_state["damage_buff_turns"] = 0
@@ -572,7 +773,7 @@ func _run() -> void:
 		and time_fracture_description.contains("without spending Focus")
 		and gospel_marked_description.contains("25% more attack damage")
 		and gospel_marked_description.contains("30% more incoming damage")
-		and gospel_marked_description.contains("2 stack(s), 1 turn(s) remaining"),
+		and gospel_marked_description.contains("2 stack(s), 2 turn(s) remaining"),
 		"Time Fracture and Gospel Marked descriptions should explain their effects and current duration."
 	):
 		return
@@ -650,7 +851,11 @@ func _run() -> void:
 	if not _expect(StatusEffectHandler.stacks(stack_test_actor, "fleshrot") == 9999, "Statuses should stack up to 9999 without exceeding the cap."):
 		return
 	StatusEffectHandler.tick_status_durations(stack_test_actor)
-	if not _expect(int(stack_test_actor["status_effects"]["fleshrot"]["duration"]) == 2, "Status durations should lose one turn when their actor's turn starts."):
+	if not _expect(
+		int(stack_test_actor["status_effects"]["fleshrot"]["duration"]) == 3
+		and not bool(stack_test_actor["status_effects"]["fleshrot"].get("skip_next_tick", true)),
+		"A newly applied status should survive its first duration tick, then tick normally on later turns."
+	):
 		return
 	StatusEffectHandler.apply_to_actor(player_state, "fractured", 3, 2)
 	if not _expect(StatusEffectHandler.modify_outgoing_damage(player_state, status_enemy, 100) == 90, "Fractured should reduce outgoing damage by 5% per stack."):
@@ -817,6 +1022,13 @@ func _empty_loadout() -> Dictionary:
 		"Extra 2": {},
 		"Extra 3": {},
 	}
+
+
+func _find_augment(augment_name: String) -> Dictionary:
+	for augment in FloorData.augments():
+		if String(augment.get("name", "")) == augment_name:
+			return augment
+	return {}
 
 
 func _find_label_with_text(node: Node, needle: String) -> Label:

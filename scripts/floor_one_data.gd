@@ -123,15 +123,15 @@ static func base_actions() -> Dictionary:
 
 
 static func augments() -> Array:
-	return [
+	var records := [
 		{
 			"name": "Jury-Rigged Exo-Arm",
 			"slot": "Arm",
 			"rarity": "Common",
 			"archetype": "Meatbag",
-			"brand": "Riskrunner",
+			"brand": "Unassigned",
 			"extra": "At less than 50% HP, deal +10% damage.",
-			"softcap": 0,
+			"softcap": 5,
 			"passives": [
 				{"trigger": "damage", "effects": [{"type": "damage_bonus_percent", "amount": 10, "condition": {"actor_hp_below": 50}}]},
 			],
@@ -151,9 +151,9 @@ static func augments() -> Array:
 			"slot": "Arm",
 			"rarity": "Common",
 			"archetype": "Meatbag",
-			"brand": "Riskrunner",
+			"brand": "Unassigned",
 			"extra": "Deal +10% damage while below 50% HP.",
-			"softcap": 0,
+			"softcap": 4,
 			"passives": [
 				{"trigger": "damage", "effects": [{"type": "damage_bonus_percent", "amount": 10, "condition": {"actor_hp_below": 50}}]},
 			],
@@ -173,13 +173,13 @@ static func augments() -> Array:
 			"slot": "Torso",
 			"rarity": "Common",
 			"archetype": "Meatbag",
-			"brand": "Riskrunner",
-			"extra": "+5 Max HP.",
-			"max_hp_bonus": 5,
-			"softcap": 0,
+			"brand": "Unassigned",
+			"extra": "+8 Max HP.",
+			"max_hp_bonus": 8,
+			"softcap": 4,
 			"abilities": [
 				_ability("Adrenal Surge", 1, 3, [
-					{"type": "damage_buff", "amount": 25, "duration": 2},
+					{"type": "damage_buff", "amount": 20, "duration": 2},
 					{"type": "self_damage", "amount": 5},
 				]),
 				_ability("Patchwork Guard", 0, 2, [{"type": "block", "amount": 8}]),
@@ -190,9 +190,12 @@ static func augments() -> Array:
 			"slot": "Head",
 			"rarity": "Common",
 			"archetype": "Meatbag",
-			"brand": "Riskrunner",
+			"brand": "Unassigned",
 			"extra": "+5% critical chance below 50% HP.",
-			"softcap": 0,
+			"softcap": 5,
+			"passives": [
+				{"trigger": "damage", "effects": [{"type": "crit_chance_percent", "amount": 5, "condition": {"actor_hp_below": 50}}]},
+			],
 			"abilities": [
 				_ability("Clarity Under Fire", 0, 3, [
 					{"type": "focus", "amount": 1, "duration": 2, "condition": {"actor_hp_below": 50}},
@@ -208,9 +211,9 @@ static func augments() -> Array:
 			"slot": "Legs",
 			"rarity": "Rare",
 			"archetype": "Meatbag",
-			"brand": "Riskrunner",
+			"brand": "Unassigned",
 			"extra": "+10% damage while below 50% HP.",
-			"softcap": 0,
+			"softcap": 7,
 			"passives": [
 				{"trigger": "damage", "effects": [{"type": "damage_bonus_percent", "amount": 10, "condition": {"actor_hp_below": 50}}]},
 			],
@@ -230,10 +233,10 @@ static func augments() -> Array:
 			"slot": "Torso",
 			"rarity": "Uncommon",
 			"archetype": "Meatbag",
-			"brand": "Meatpurist",
-			"extra": "+4 Max HP.",
-			"max_hp_bonus": 4,
-			"softcap": 0,
+			"brand": "Unassigned",
+			"extra": "+12 Max HP.",
+			"max_hp_bonus": 12,
+			"softcap": 4,
 			"abilities": [
 				_ability("Grit Bash", 1, 1, [
 					{"type": "damage", "amount": 7, "target": "selected"},
@@ -251,10 +254,10 @@ static func augments() -> Array:
 			"slot": "Arm",
 			"rarity": "Uncommon",
 			"archetype": "Meatbag",
-			"brand": "Meatpurist",
-			"extra": "+3 Max HP.",
-			"max_hp_bonus": 3,
-			"softcap": 0,
+			"brand": "Unassigned",
+			"extra": "+10 Max HP.",
+			"max_hp_bonus": 10,
+			"softcap": 5,
 			"abilities": [
 				_ability("Meat Hook", 1, 1, [
 					{"type": "damage", "amount": 8, "target": "selected"},
@@ -274,12 +277,12 @@ static func augments() -> Array:
 			"slot": "Legs",
 			"rarity": "Uncommon",
 			"archetype": "Meatbag",
-			"brand": "Meatpurist",
-			"extra": "+3 Max HP.",
-			"max_hp_bonus": 3,
-			"softcap": 0,
+			"brand": "Unassigned",
+			"extra": "+10 Max HP.",
+			"max_hp_bonus": 10,
+			"softcap": 5,
 			"abilities": [
-				_ability("Stomp", 1, 1, [{"type": "damage", "amount": 8, "target": "all"}]),
+				_ability("Stomp", 1, 2, [{"type": "damage", "amount": 8, "target": "all"}]),
 				_ability("Brace for Impact", 0, 2, [{"type": "block", "amount": 8}]),
 				_ability("March of Flesh", 2, 5, [
 					{"type": "damage", "amount": 10, "target": "all"},
@@ -291,10 +294,10 @@ static func augments() -> Array:
 			"name": "Jury-Rigged Signal Jammer",
 			"slot": "Head",
 			"rarity": "Common",
-			"archetype": "Meatbag",
-			"brand": "Netrunner",
+			"archetype": "Riskrunner",
+			"brand": "Unassigned",
 			"extra": "First Hacked application each combat grants 5 Block.",
-			"softcap": 4,
+			"softcap": 5,
 			"passives": [
 				{"trigger": "first_hack", "effects": [{"type": "block", "amount": 5}]},
 			],
@@ -313,8 +316,8 @@ static func augments() -> Array:
 			"name": "Rusted Data Spike",
 			"slot": "Arm",
 			"rarity": "Common",
-			"archetype": "Meatbag",
-			"brand": "Netrunner",
+			"archetype": "Netrunner",
+			"brand": "Unassigned",
 			"extra": "+10% damage vs Hacked targets.",
 			"softcap": 5,
 			"passives": [
@@ -322,8 +325,8 @@ static func augments() -> Array:
 			],
 			"abilities": [
 				_ability("Data Puncture", 1, 1, [
-					{"type": "damage", "amount": 8, "target": "selected"},
-					{"type": "apply_status", "status": "hacked", "duration": 1, "target": "selected"},
+					{"type": "damage", "amount": 8, "target": "selected", "bonus_if_target_was_hacked": 3},
+					{"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"},
 				]),
 				_ability("Rust Reverb", 1, 3, [
 					{"type": "damage", "amount": 10, "target": "selected"},
@@ -335,15 +338,15 @@ static func augments() -> Array:
 			"name": "Scrap Signal Router",
 			"slot": "Torso",
 			"rarity": "Uncommon",
-			"archetype": "Meatbag",
-			"brand": "Netrunner",
+			"archetype": "Netrunner",
+			"brand": "Unassigned",
 			"extra": "Start combat by applying Hacked to a random enemy.",
-			"softcap": 3,
+			"softcap": 6,
 			"passives": [
 				{"trigger": "combat_start", "effects": [{"type": "apply_status", "status": "hacked", "duration": 1, "target": "random_enemy"}]},
 			],
 			"abilities": [
-				_ability("Router Surge", 0, 4, [
+				_ability("Router Surge", 1, 4, [
 					{"type": "apply_status", "status": "hacked", "duration": 1, "target": "all"},
 				]),
 				_ability("Echo Shield", 1, 3, [
@@ -355,10 +358,10 @@ static func augments() -> Array:
 			"name": "Blackout Harness",
 			"slot": "Torso",
 			"rarity": "Rare",
-			"archetype": "Meatbag",
-			"brand": "Netrunner",
+			"archetype": "Netrunner",
+			"brand": "Unassigned",
 			"extra": "Signal Blackout deals 10 bonus damage to enemies that are already Hacked.",
-			"softcap": 6,
+			"softcap": 7,
 			"abilities": [
 				_ability("Flash Overload", 1, 3, [
 					{"type": "damage", "amount": 10, "target": "selected"},
@@ -378,8 +381,8 @@ static func augments() -> Array:
 			"name": "Chrome Spine Stabilizer",
 			"slot": "Torso",
 			"rarity": "Uncommon",
-			"archetype": "Meatbag",
-			"brand": "Chrome Titan",
+			"archetype": "Chrome Titan x Meatbag",
+			"brand": "Unassigned",
 			"extra": "Start combat with 5 Block.",
 			"softcap": 5,
 			"passives": [
@@ -400,13 +403,13 @@ static func augments() -> Array:
 			"slot": "Head",
 			"rarity": "Rare",
 			"archetype": "Meatbag",
-			"brand": "Meatpurist",
-			"extra": "+5 Max HP.",
-			"max_hp_bonus": 5,
-			"softcap": 0,
+			"brand": "Unassigned",
+			"extra": "+20 Max HP.",
+			"max_hp_bonus": 20,
+			"softcap": 5,
 			"abilities": [
 				_ability("Battle Focus", 0, 3, [{"type": "damage_buff", "amount": 25, "duration": 2}]),
-				_ability("Shout of Defiance", 1, 3, [{"type": "block", "amount": 5}]),
+				_ability("Shout of Defiance", 1, 3, [{"type": "block", "amount": 10}]),
 				_ability("Titan's Roar", 2, 5, [
 					{"type": "block", "amount": 20},
 					{"type": "damage_buff", "amount": 25, "duration": 2},
@@ -418,10 +421,10 @@ static func augments() -> Array:
 			"name": "Reinforced Signal Mask",
 			"slot": "Head",
 			"rarity": "Common",
-			"archetype": "Meatbag",
-			"brand": "Netrunner",
+			"archetype": "Netrunner",
+			"brand": "Unassigned",
 			"extra": "Disruptive scans leave targets Shellcracked or strengthen your own Clarity.",
-			"softcap": 5,
+			"softcap": 4,
 			"abilities": [
 				_ability("Pressure Scan", 1, 2, [
 					{"type": "apply_status", "status": "shellcracked", "duration": 2, "target": "selected"},
@@ -438,7 +441,7 @@ static func augments() -> Array:
 			"slot": "Arm",
 			"rarity": "Uncommon",
 			"archetype": "Meatbag",
-			"brand": "Riskrunner",
+			"brand": "Unassigned",
 			"extra": "Infects a single target or scorches a group.",
 			"softcap": 6,
 			"abilities": [
@@ -456,7 +459,7 @@ static func augments() -> Array:
 			"slot": "Core",
 			"rarity": "Rare",
 			"archetype": "Chrome Titan",
-			"brand": "Chrome Titan",
+			"brand": "Unassigned",
 			"extra": "Lattice Shell protects you while Scorched enemies burn from within.",
 			"softcap": 8,
 			"abilities": [
@@ -473,6 +476,253 @@ static func augments() -> Array:
 			],
 		},
 	]
+	records.append_array(_proposed_augments())
+	return records
+
+
+static func _proposed_augments() -> Array:
+	return [
+		_augment_record("Field-Stitched Harness", "Torso", "Common", "Meatbag", 3, "+3 Max HP.", [
+			_ability("Brace", 0, 2, [{"type": "block", "amount": 8}]),
+		], 3),
+		_augment_record("Neural Spikejack", "Head", "Common", "Netrunner", 5, "Mind Jab applies Hacked; Ping Sweep reduces a Hack cooldown.", [
+			_ability("Mind Jab", 1, 0, [
+				{"type": "damage", "amount": 8, "target": "selected"},
+				{"type": "apply_status", "status": "hacked", "duration": 1, "target": "selected"},
+			]),
+			_ability("Ping Sweep", 1, 2, [{"type": "reduce_selected_cooldown", "category": "Hacks", "amount": 1}]),
+			_ability("Brainstorm Surge", 3, 5, [
+				{"type": "damage", "amount": 20, "target": "all", "split_total": true},
+				{"type": "focus", "amount": 1, "condition": {"living_enemy_count_at_least": 1}},
+			], {"overdrive": true}),
+		]),
+		_augment_record("Neural Impact Driver", "Head", "Common", "Chrome Titan", 8, "First attack each turn deals +1 damage.", [
+			_ability("Power Jab", 1, 0, [
+				{"type": "damage", "amount": 7, "target": "selected", "bonus_if_target_hp_below": 4, "threshold": 50},
+			]),
+			_ability("Adrenal Surge", 1, 3, [{"type": "next_attack_damage_bonus_percent", "amount": 20}]),
+			_ability("Critical Repeater", 2, 6, [
+				{"type": "damage", "amount": 18, "target": "selected"},
+				{"type": "apply_status", "status": "shellcracked", "duration": 2, "target": "selected", "condition": {"critical_hit": true}},
+			], {"overdrive": true}),
+		], 0, [{"trigger": "damage", "effects": [{"type": "flat_damage_bonus", "amount": 1, "once_per_turn": true}]}]),
+		_augment_record("Impact Echo Helm", "Head", "Common", "Chrome Titan", 8, "First defensive ability each turn grants 2 extra Block.", [
+			_ability("Guard Up", 1, 0, [{"type": "block", "amount": 10}]),
+			_ability("Sensor Ping", 1, 3, [{"type": "next_block_bonus_percent", "amount": 25, "duration": 2}]),
+			_ability("Shockwave Wall", 3, 6, [
+				{"type": "block", "amount": 25},
+				{"type": "damage", "amount": 10, "target": "all"},
+			], {"overdrive": true}),
+		], 0, [{"trigger": "block", "effects": [{"type": "flat_block_bonus", "amount": 2, "once_per_turn": true}]}]),
+		_augment_record("Bloodwire Relay", "Torso", "Common", "Riskrunner", 4, "HP-for-tempo Hack setup.", [
+			_ability("Sanguine Handshake", 1, 2, [
+				{"type": "self_damage", "amount": 3},
+				{"type": "damage", "amount": 6, "target": "selected"},
+				{"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"},
+				{"type": "focus", "amount": 1, "condition": {"target_was_hacked": true}},
+			]),
+		]),
+		_augment_record("Impact Graft", "Arm", "Common", "Chrome Titan x Meatbag", 5, "Convert up to 4 Block from Heat-Sink Counter into damage.", [
+			_ability("Heat-Sink Counter", 1, 2, [
+				{"type": "block", "amount": 8},
+				{"type": "block_to_damage", "amount": 4},
+			]),
+		]),
+		_augment_record("Lattice Breach", "Core", "Common", "Netrunner x Chrome Titan", 5, "Consume an existing Hacked mark for Block or cooldown tempo.", [
+			_ability("Breach Pulse", 1, 2, [
+				{"type": "damage", "amount": 6, "target": "selected"},
+				{"type": "consume_hacked_choice", "block": 5, "cooldown_reduction": 1},
+				{"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected", "condition": {"target_was_not_hacked": true}},
+			]),
+		]),
+		_augment_record("Scrap Goggles", "Head", "Common", "Meatbag", 4, "+1 consumable inventory capacity.", [
+			_ability("Spot Weakness", 0, 3, [{"type": "arm_consumable_modifier", "modifier": "ignore_block", "amount": 10, "duration_turns": 1, "single_target_only": true}]),
+			_ability("Jury-Rig EMP", 1, 2, [
+				{"type": "damage", "amount": 6, "target": "selected"},
+				{"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"},
+			]),
+		], 0, [], {"consumable_capacity": 1}),
+		_augment_record("Gadgeteer's Gloves", "Arm", "Uncommon", "Meatbag", 6, "Damage consumables deal +10% direct damage.", [
+			_ability("Tinker", 1, 3, [{"type": "create_scrap_charge"}]),
+			_ability("Throwing Charge", 1, 1, [
+				{"type": "damage", "amount": 8, "target": "selected"},
+				{"type": "consume_damage_consumable", "bonus_damage": 6, "optional": true},
+			]),
+		], 0, [{"trigger": "consumable_damage", "effects": [{"type": "consumable_damage_bonus_percent", "amount": 10}]}]),
+		_augment_record("Satchel of Tricks", "Torso", "Uncommon", "Meatbag", 5, "Once per run, gain one Common consumable on entering an Elite encounter.", [
+			_ability("Quick Mix", 1, 3, [{"type": "arm_consumable_modifier", "modifier": "bonus_damage", "amount": 8, "choose_item": true, "single_target_only": true, "expires_combat_end": true}]),
+			_ability("Metal Scrambler", 1, 2, [{"type": "arm_hacked_consumable_bonus", "amount": 8}], {"requires_hacked": true}),
+		], 0, [{"trigger": "elite_start", "once_per_run": true, "effects": [{"type": "grant_common_consumable"}]}]),
+		_augment_record("Bomb-Runner Boots", "Legs", "Rare", "Meatbag", 8, "First damage consumable each combat repeats its first direct damage instance at 50%.", [
+			_ability("Alchemical Dash", 1, 3, [
+				{"type": "consume_damage_consumable", "damage_buff_percent": 15, "duration": 2},
+			]),
+			_ability("EMP Pulse", 1, 3, [
+				{"type": "damage_if_target_was_hacked", "amount": 8, "target": "all"},
+				{"type": "apply_status", "status": "hacked", "duration": 2, "target": "all"},
+			]),
+			_ability("Munitions Calibration", 1, 3, [{"type": "arm_consumable_modifier", "modifier": "bonus_damage", "amount": 10, "choose_item": true, "single_target_only": true}]),
+		], 0, [{"trigger": "consumable_damage", "once_per_combat": true, "effects": [{"type": "repeat_consumable_damage", "percent": 50}]}]),
+		_augment_record("High-Pressure Striker", "Arm", "Uncommon", "Chrome Titan", 6, "+1 damage per earlier attack this turn, capped at +3.", [
+			_ability("Hydraulic Uppercut", 2, 1, [
+				{"type": "damage", "amount": 14, "target": "selected", "bonus_if_target_hp_below": 0, "threshold": 50},
+				{"type": "focus", "amount": 1, "condition": {"target_hp_below": 50}},
+			]),
+			_ability("Vent Steam", 1, 3, [
+				{"type": "block", "amount": 10},
+				{"type": "damage_buff", "amount": 10, "duration": 1},
+			]),
+			_ability("Seismic Breaker", 3, 6, [
+				{"type": "damage", "amount": 24, "target": "selected"},
+				{"type": "reduce_next_attack_damage", "amount": 25},
+			], {"overdrive": true}),
+		], 0, [{"trigger": "damage", "effects": [{"type": "flat_damage_bonus", "amount_per_attack": 1, "max_amount": 3}]}]),
+		_augment_record("Counterweight Gauntlets", "Arm", "Uncommon", "Chrome Titan", 6, "Parry Strike reduces one incoming enemy action by 50%.", [
+			_ability("Parry Strike", 1, 1, [
+				{"type": "damage", "amount": 6, "target": "selected"},
+				{"type": "block", "amount": 6},
+				{"type": "reduce_next_attack_damage", "amount": 50},
+			]),
+			_ability("Reactive Vault", 1, 3, [
+				{"type": "block", "amount": 8},
+				{"type": "block", "amount": 6, "condition": {"took_attack_damage_this_turn": true}},
+			]),
+			_ability("Titan Rush", 3, 7, [
+				{"type": "damage", "amount": 30, "target": "all", "split_total": true},
+				{"type": "block_per_kill", "amount": 8, "max_amount": 16},
+			], {"overdrive": true}),
+		]),
+		_augment_record("Momentum Stabilizers", "Legs", "Rare", "Chrome Titan", 8, "Once per turn, an attack defeating an enemy refunds 1 Focus.", [
+			_ability("Kinetic Primer", 1, 2, [{"type": "next_attack_damage_bonus_percent", "amount": 15}]),
+			_ability("Follow-Through", 1, 2, [{"type": "damage", "amount": 8, "target": "selected", "bonus_if_prior_attack": 4}]),
+			_ability("Execution Window", 2, 4, [{"type": "damage", "amount": 16, "target": "selected", "bonus_if_target_hp_below": 6, "threshold": 50}]),
+			_ability("Momentum Break", 3, 7, [
+				{"type": "damage", "amount": 22, "target": "selected"},
+				{"type": "next_attack_damage_bonus_percent", "amount": 25},
+			], {"overdrive": true}),
+		], 0, [{"trigger": "enemy_defeated_by_attack", "once_per_turn": true, "effects": [{"type": "focus", "amount": 1}]}]),
+		_augment_record("Reflective Stabilizers", "Legs", "Rare", "Chrome Titan", 8, "First attack hit each turn grants 3 Block.", [
+			_ability("Chrome Brace", 1, 1, [{"type": "block", "amount": 12, "bonus_if_already_blocked": 6}]),
+			_ability("Repositioning Slam", 1, 2, [{"type": "damage", "amount": 10, "target": "selected"}, {"type": "block", "amount": 4}]),
+			_ability("Retribution Guard", 2, 4, [
+				{"type": "block", "amount": 18},
+				{"type": "store_block_retaliation", "percent": 25, "max_amount": 12},
+			]),
+			_ability("Retribution Drive", 3, 8, [
+				{"type": "block", "amount": 20},
+				{"type": "damage_from_block_gained", "percent": 50, "max_amount": 20},
+			], {"overdrive": true}),
+		], 0, [{"trigger": "damage", "effects": [{"type": "flat_block_bonus", "amount": 3, "once_per_turn": true}]}]),
+		_augment_record("Synapse Booster", "Head", "Common", "Chrome Titan", 5, "First Overdrive used each combat reduces a regular ability cooldown by 1.", [
+			_ability("Reboot Protocol", 1, 3, [{"type": "reduce_selected_cooldown", "category": "regular", "amount": 1}]),
+			_ability("Charge Surge", 1, 3, [{"type": "focus", "amount": 1}]),
+			_ability("System Recalibration", 2, 6, [{"type": "reduce_regular_cooldowns", "count": 2, "amount": 1}, {"type": "focus", "amount": 1}], {"overdrive": true}),
+		], 0, [{"trigger": "overdrive_used", "once_per_combat": true, "effects": [{"type": "reduce_selected_cooldown", "category": "regular", "amount": 1}]}]),
+		_augment_record("Flux Gauntlet", "Arm", "Uncommon", "Chrome Titan", 6, "Flux Charge empowers one Overdrive this combat.", [
+			_ability("Flux Charge", 1, 2, [{"type": "empower_next_overdrive", "amount": 15}]),
+			_ability("Thermal Brace", 1, 3, [{"type": "block", "amount": 10, "bonus_if_overdrive_used_combat": 4}]),
+			_ability("Flux Discharge", 3, 6, [{"type": "damage", "amount": 16, "target": "selected"}, {"type": "block", "amount": 10}], {"overdrive": true}),
+		]),
+		_augment_record("Kinetic Feedback Actuators", "Legs", "Rare", "Chrome Titan", 9, "Overdrive use grants 1 Focus at most once per turn.", [
+			_ability("Drive Link", 1, 3, [{"type": "reduce_selected_cooldown", "category": "regular", "amount": 1}, {"type": "focus", "amount": 1}]),
+			_ability("Power Stomp", 2, 2, [{"type": "damage", "amount": 15, "target": "selected"}, {"type": "reduce_next_overdrive_cooldown", "amount": 1}]),
+			_ability("Feedback Pulse", 1, 3, [{"type": "block", "amount": 8}, {"type": "focus", "amount": 1, "condition": {"overdrive_used_this_turn": true} }]),
+			_ability("Overdrive Cascade", 3, 7, [{"type": "damage", "amount": 20, "target": "all"}, {"type": "reduce_selected_cooldown", "category": "regular", "amount": 1}], {"overdrive": true}),
+		], 0, [{"trigger": "overdrive_used", "once_per_turn": true, "effects": [{"type": "focus", "amount": 1}]}]),
+		_augment_record("Surge Torso Rig", "Torso", "Uncommon", "Netrunner", 6, "+10% damage versus Hacked enemies.", [
+			_ability("Feedback Burn", 2, 2, [
+				{"type": "damage", "amount": 12, "target": "selected"},
+				{"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"},
+				{"type": "self_damage", "amount": 4},
+			]),
+			_ability("Phase Cutter", 1, 1, [{"type": "damage", "amount": 6, "target": "selected", "bonus_if_target_was_hacked": 4}]),
+			_ability("Chain Pulse", 3, 4, [{"type": "repeat_damage_to_hacked", "amount": 4, "count": 5}], {"overdrive": true}),
+		], 0, [{"trigger": "damage", "effects": [{"type": "damage_bonus_percent", "amount": 10, "condition": {"target_status": "hacked"}}]}]),
+		_augment_record("Hyperlink Boots", "Legs", "Rare", "Netrunner", 8, "First Hack each combat refunds 1 Focus.", [
+			_ability("Quick Inject", 0, 2, [{"type": "reduce_selected_cooldown", "category": "regular", "amount": 1}]),
+			_ability("Arc Jolt", 2, 2, [{"type": "damage", "amount": 8, "target": "all", "bonus_if_target_status": {"status": "hacked", "amount": 4}}]),
+			_ability("Signal Tap", 1, 3, [{"type": "damage", "amount": 0, "target": "selected"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"}, {"type": "focus", "amount": 1, "condition": {"target_was_hacked": true}}]),
+			_ability("Overclock", 0, 6, [{"type": "reset_regular_cooldowns", "count": 2}, {"type": "next_hack_damage_bonus_percent", "amount": 25}], {"overdrive": true}),
+		], 0, [{"trigger": "first_hack", "once_per_combat": true, "effects": [{"type": "focus", "amount": 1}]}]),
+		_augment_record("Basic Drone Hub", "Torso", "Common", "Netrunner", 5, "Maximum of two active drones across your loadout.", [
+			_ability("Deploy Gun Drone", 2, 3, [{"type": "deploy_combat_drone", "drone_type": "gun", "hp": 12, "damage": 5, "duration": 3}]),
+			_ability("Ping Command", 1, 2, [{"type": "command_drones", "damage_percent": 50}]),
+			_ability("Drone Swarm", 3, 5, [{"type": "deploy_drones_to_capacity", "drone_type": "gun", "hp": 12, "damage": 5, "duration": 3, "attack_immediately": true}], {"overdrive": true}),
+		]),
+		_augment_record("Auxiliary Arm Array", "Arm", "Uncommon", "Netrunner", 6, "First automatic damage drone attack each turn grants 1 Block.", [
+			_ability("Deploy Shield Drone", 2, 3, [{"type": "deploy_combat_drone", "drone_type": "shield", "hp": 12, "damage": 0, "duration": 3, "block": 5}]),
+			_ability("Static Reinforce", 1, 2, [{"type": "repair_and_empower_drone", "heal": 5, "damage_bonus": 2}]),
+			_ability("Drone Fusion", 4, 5, [{"type": "fuse_drones", "hp": 12, "damage": 10, "duration": 3}], {"overdrive": true}),
+		], 0, [{"trigger": "drone_attack", "once_per_turn": true, "effects": [{"type": "block", "amount": 1}]}]),
+		_augment_record("Reinforced Pilot Legs", "Legs", "Rare", "Netrunner", 8, "Drones begin combat with their first automatic action available.", [
+			_ability("Drone Recall", 0, 1, [{"type": "repair_drone", "heal": 5}]),
+			_ability("Support Field", 2, 3, [{"type": "support_drones", "damage_bonus": 2, "block": 2, "duration": 2}]),
+			_ability("Emergency Refit", 1, 4, [{"type": "deploy_combat_drone", "drone_type": "gun", "hp": 12, "damage": 5, "duration": 2}]),
+			_ability("Skyfall Protocol", 3, 6, [{"type": "skyfall_drones", "damage_cap": 24}], {"overdrive": true}),
+		]),
+		_augment_record("Static Interference Band", "Head", "Common", "Netrunner", 5, "Hacked enemies deal 10% less damage on their next attack.", [
+			_ability("Static Field", 1, 2, [{"type": "apply_status", "status": "hacked", "duration": 1, "target": "all"}, {"type": "reduce_next_attack_damage", "amount": 20, "target": "all"}]),
+			_ability("Weak Pulse", 1, 1, [{"type": "damage", "amount": 5, "target": "selected"}, {"type": "reduce_next_attack_damage", "amount": 25}]),
+			_ability("Jam Field", 3, 5, [{"type": "damage", "amount": 8, "target": "all"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "all"}, {"type": "reduce_next_attack_damage", "amount": 25, "target": "all"}], {"overdrive": true}),
+		], 0, [{"trigger": "hacked_applied", "effects": [{"type": "reduce_next_attack_damage", "amount": 10, "target": "triggering_enemy"}]}]),
+		_augment_record("Interference Arm", "Arm", "Uncommon", "Netrunner", 6, "Lock Command Stuns one normal enemy's next attack; bosses take 25% less damage.", [
+			_ability("Lock Command", 2, 3, [{"type": "stun_or_boss_reduction", "boss_reduction": 25, "requires_hacked": true}]),
+			_ability("Static Chain", 1, 2, [{"type": "damage", "amount": 4, "target": "selected"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected_other"}]),
+			_ability("EMP Burst", 3, 4, [{"type": "damage", "amount": 10, "target": "all"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "all"}, {"type": "reduce_next_attack_damage", "amount": 15, "target": "all"}], {"overdrive": true}),
+		]),
+		_augment_record("Pulse Dampener Boots", "Legs", "Rare", "Netrunner", 8, "Redirecting an attack grants 1 Focus once per turn.", [
+			_ability("Redirect Circuit", 1, 2, [{"type": "block", "amount": 8}, {"type": "arm_attack_redirect", "fallback_block": 4}]),
+			_ability("Neural Slow", 2, 2, [{"type": "damage", "amount": 6, "target": "selected", "condition": {"target_status": "hacked"}}, {"type": "reduce_next_attack_damage", "amount": 25, "condition": {"target_status": "hacked"}}], {"requires_hacked": true}),
+			_ability("Dampener Pulse", 1, 3, [{"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"}, {"type": "block", "amount": 8, "condition": {"target_was_hacked": true}}]),
+			_ability("Command Override", 4, 6, [{"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"}, {"type": "arm_attack_redirect"}], {"overdrive": true}),
+		], 0, [{"trigger": "attack_redirected", "once_per_turn": true, "effects": [{"type": "focus", "amount": 1}]}]),
+		_augment_record("EMP Slug Launcher", "Arm", "Uncommon", "Riskrunner", 6, "Hack 3+ enemies in one action to gain 1 Focus next turn once per combat.", [
+			_ability("EMP Shot", 2, 3, [{"type": "damage", "amount": 8, "target": "all"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "all"}]),
+			_ability("Capacitor Build-Up", 0, 3, [{"type": "self_damage", "amount": 5}, {"type": "next_hack_damage_bonus_percent", "amount": 15, "duration": 1}]),
+		], 0, [{"trigger": "hack_applied", "once_per_combat": true, "condition": {"applied_hacked_targets_at_least": 3}, "effects": [{"type": "focus", "amount": 1, "timing": "next_turn"}]}]),
+		_augment_record("Scrapper's Uplink Coil", "Legs", "Rare", "Riskrunner", 8, "At 25% HP or lower, gain 1 Focus next turn once per combat.", [
+			_ability("Manual Reboot", 0, 4, [{"type": "heal_missing_hp_percent", "amount": 10}, {"type": "next_hack_damage_bonus_percent", "amount": 15, "duration": 2}]),
+			_ability("Grapple Hack", 1, 2, [{"type": "damage", "amount": 8, "target": "selected"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "selected"}, {"type": "focus", "amount": 1, "condition": {"target_was_hacked": true}}]),
+			_ability("Emergency Patch", 1, 3, [{"type": "block", "amount": 12}, {"type": "self_damage", "amount": 4}]),
+			_ability("Meat Sync", 1, 5, [{"type": "heal", "amount": 15, "mode": "max_hp_percent"}, {"type": "damage_buff", "amount": 20, "duration": 2}], {"herculean": true, "requires_max_hp_percent": 20}),
+		], 0, [{"trigger": "player_turn_start", "once_per_combat": true, "condition": {"actor_hp_below": 25}, "effects": [{"type": "focus", "amount": 1, "timing": "next_turn"}]}]),
+		_augment_record("Titan's Last Resort", "Arm", "Rare", "Chrome Titan x Meatbag", 8, "HP-cost abilities grant a +5 next-attack bonus once; cannot stack.", [
+			_ability("Emergency Plunge", 0, 3, [{"type": "self_damage_percent_current", "amount": 10}, {"type": "damage", "amount": 20, "target": "selected"}]),
+			_ability("Blood-Fueled Guard", 1, 2, [{"type": "block_from_missing_hp_percent", "amount": 25, "max_amount": 20}]),
+			_ability("Rupture Setup", 1, 3, [{"type": "self_damage", "amount": 5}, {"type": "next_attack_damage_flat", "amount": 5}]),
+			_ability("Chrome Rupture", 2, 5, [{"type": "damage", "amount": 35, "target": "all", "bonus_if_actor_hp_below": 15, "threshold": 30}, {"type": "self_damage", "amount": 10}], {"overdrive": true}),
+		], 0, [{"trigger": "hp_cost_paid", "effects": [{"type": "next_attack_damage_flat", "amount": 5}]}]),
+		_augment_record("Pulse Anchor Torso", "Torso", "Uncommon", "Netrunner x Chrome Titan", 6, "While an enemy is Hacked, once-per-turn Block gains grant 3 extra Block.", [
+			_ability("Reactive Firewall", 1, 3, [{"type": "block", "amount": 12}, {"type": "hack_attackers_this_turn", "duration": 2}]),
+			_ability("Reboot Protocol", 1, 3, [{"type": "apply_status", "operation": "remove_random_debuff"}, {"type": "damage_buff", "amount": 10, "duration": 2}]),
+			_ability("Core Pulse", 2, 5, [{"type": "damage", "amount": 10, "target": "all"}, {"type": "apply_status", "status": "hacked", "duration": 2, "target": "all"}], {"overdrive": true}),
+		], 0, [{"trigger": "block", "once_per_turn": true, "condition": {"any_enemy_hacked": true}, "effects": [{"type": "block", "amount": 3}]}]),
+		_augment_record("Neural Exo-Core", "Torso", "Rare", "Netrunner x Chrome Titan", 8, "Convert 25% of current Block into next Hack damage (max +10).", [
+			_ability("Feedback Loop", 1, 3, [{"type": "apply_status", "status": "hacked", "duration": 2, "target": "above_hp_percent", "threshold": 75}]),
+			_ability("Power Redirect", 0, 3, [{"type": "next_hack_damage_from_block", "percent": 25, "max_amount": 10, "duration": 1}]),
+			_ability("Focus Relay", 0, 4, [{"type": "focus_if_next_hack_hits", "min_targets": 3, "amount": 1, "duration": 1}]),
+			_ability("Brainstorm Barrage", 2, 6, [{"type": "damage", "amount": 8, "target": "all", "repeat_per_hacked_enemy_before": true, "max_repeats": 3}], {"overdrive": true}),
+		]),
+	]
+
+
+static func _augment_record(augment_name: String, slot: String, rarity: String, archetype: String, softcap: int, extra: String, abilities: Array, max_hp_bonus: int = 0, passives: Array = [], modifiers: Dictionary = {}) -> Dictionary:
+	var record := {
+		"name": augment_name,
+		"slot": slot,
+		"rarity": rarity,
+		"archetype": archetype,
+		"brand": "Unassigned",
+		"extra": extra,
+		"softcap": softcap,
+		"abilities": abilities,
+	}
+	if max_hp_bonus != 0:
+		record["max_hp_bonus"] = max_hp_bonus
+	if not passives.is_empty():
+		record["passives"] = passives
+	record.merge(modifiers, true)
+	return record
 
 
 static func _ability(ability_name: String, focus_cost: int, cooldown: int, effect_list: Array, metadata: Dictionary = {}) -> Dictionary:
