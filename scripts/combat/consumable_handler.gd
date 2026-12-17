@@ -1,6 +1,7 @@
 extends RefCounted
 
 const EffectExecutor = preload("res://scripts/combat/effect_executor.gd")
+const EchoHandler = preload("res://scripts/combat/echo_handler.gd")
 
 
 static func use(game: Control, item_index: int = 0) -> bool:
@@ -27,4 +28,5 @@ static func use(game: Control, item_index: int = 0) -> bool:
 	game.item_used_this_turn = true
 	game.used_consumables.append(item.duplicate(true))
 	game._log("Used %s." % item["name"])
+	EchoHandler.consumable_used(game)
 	return true

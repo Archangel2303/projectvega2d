@@ -7,7 +7,9 @@ const ConsumableHandler = preload("res://scripts/combat/consumable_handler.gd")
 const PassiveHandler = preload("res://scripts/combat/passive_handler.gd")
 const EnemyIntentHandler = preload("res://scripts/combat/enemy_intent_handler.gd")
 const EnemyActionExecutor = preload("res://scripts/combat/enemy_action_executor.gd")
+const EchoHandler = preload("res://scripts/combat/echo_handler.gd")
 const ContentValidator = preload("res://scripts/combat/content_validator.gd")
+const StatusEffectHandler = preload("res://scripts/combat/status_effect_handler.gd")
 
 const BG := Color("#10151d")
 const PANEL := Color("#1a222d")
@@ -19,7 +21,19 @@ const CYAN := Color("#65d7c0")
 const GOLD := Color("#f0c978")
 const RED := Color("#e87b6c")
 const GREEN := Color("#89d49e")
-const SLOT_NAMES := ["Head", "Torso", "Arm", "Legs"]
+const BODY_SLOT_NAMES := ["Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Core"]
+const EXTRA_SLOT_NAMES := ["Extra 1", "Extra 2", "Extra 3"]
+const SLOT_NAMES := ["Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "Core", "Extra 1", "Extra 2", "Extra 3"]
+const RARITY_ABILITY_COUNT_CAPS := {"Common": 1, "Uncommon": 2, "Rare": 3}
+const VENDOR_REMOVE_BASE_COST := 50
+const VENDOR_REMOVE_COST_STEP := 25
+const COMBAT_TOP_ROW_Y := 446.0
+const COMBAT_TOP_ROW_HEIGHT := 38.0
+const COMBAT_CATEGORY_Y := 490.0
+const COMBAT_CATEGORY_HEIGHT := 34.0
+const COMBAT_ACTIONS_Y := 532.0
+const COMBAT_ACTIONS_HEIGHT := 150.0
+const COMBAT_ACTION_PANEL_BOTTOM := 694.0
 
 var rng := RandomNumberGenerator.new()
 var state := "battle"
@@ -31,6 +45,10 @@ var inventory_container: Dictionary = {}
 var consumable_inventory: Array = []
 var augment_inventory: Array = []
 var echo_inventory: Array = []
+var echo_run_counters: Dictionary = {}
+var echo_combat_state: Dictionary = {}
+var echo_turn_state: Dictionary = {}
+var combat_took_damage := false
 var used_consumables: Array = []
 var enemies: Array = []
 var floor_map: Dictionary = {}
@@ -43,7 +61,10 @@ var selected_target := 0
 var item_used_this_turn := false
 var reward_container: Dictionary = {}
 var selected_reward_augment := -1
+var pending_reward_augment: Dictionary = {}
+var pending_reward_boss := false
 var battle_menu := "Abilities"
+var combat_feed_expanded := false
 var previous_state := "map"
 var combat_log: Array[String] = []
 var run_points := 0
@@ -53,22 +74,44 @@ var concierge_respawned := false
 var matron_summons := 0
 var metal_level := 1
 var metal_xp := 0
+var prologue_completed := false
+var prologue_active := false
+var prologue_mode := "first_run"
+var prologue_stage := "intro"
+var prologue_road_event: Dictionary = {}
 var run_summary := ""
 var pending_focus := 0
 var drone_turns := 0
 var drone_damage := 0
 var singularity_used := false
+var shop_tab := "Augments"
+var shop_augment_stock: Array = []
+var shop_echo_stock: Array = []
+var shop_consumable_stock: Array = []
+var vendor_removals_this_run := 0
+var vendor_slot_choices: Array[String] = []
+var map_scroll_target_row := 0
+var status_reaction_depth := 0
+var rarity_ability_count_prototype := true
+var hover_tooltip_source: Control
+var hover_tooltip_text := ""
+var hover_tooltip_pinned := false
+var hover_tooltip_panel: PanelContainer
+var hover_tooltip_body: RichTextLabel
+var hover_tooltip_definition: Label
 
 
 func _ready() -> void:
 	var content_errors := ContentValidator.validate(FloorData.augments(), FloorData.consumables(), FloorData.base_actions())
+	content_errors.append_array(ContentValidator.validate_echoes(FloorData.echoes()))
 	if not content_errors.is_empty():
 		for message in content_errors:
 			push_error(message)
 		return
 	rng.randomize()
 	_load_profile()
-	_start_new_run()
+	state = "title"
+	_refresh_ui()
 
 
 func _draw() -> void:
@@ -81,15 +124,38 @@ func _draw() -> void:
 		for y in range(16, 720, 64):
 			draw_rect(Rect2(Vector2(x, y), Vector2(2, 2)), Color("#34414a"))
 
-	if state == "map":
-		_draw_map_connections()
+	if state in ["title", "main_menu"]:
+		_draw_title_backdrop()
+		return
+
 	if state != "battle":
 		return
 
 	_draw_player_sprite()
+	if drone_turns > 0:
+		_draw_drone_sprite()
 	for index in range(enemies.size()):
 		if int(enemies[index]["hp"]) > 0:
 			_draw_enemy_sprite(index)
+
+
+func _draw_title_backdrop() -> void:
+	var silhouette := Color("#17232c")
+	var shadow := Color("#121b23")
+	var window := Color("#35545a")
+	draw_rect(Rect2(Vector2(815, 181), Vector2(315, 539)), shadow)
+	draw_rect(Rect2(Vector2(875, 118), Vector2(205, 602)), silhouette)
+	draw_rect(Rect2(Vector2(927, 51), Vector2(101, 67)), shadow)
+	draw_rect(Rect2(Vector2(965, 0), Vector2(25, 51)), silhouette)
+	draw_rect(Rect2(Vector2(906, 146), Vector2(143, 18)), Color("#243942"))
+	draw_rect(Rect2(Vector2(847, 220), Vector2(26, 500)), silhouette)
+	draw_rect(Rect2(Vector2(1129, 247), Vector2(22, 473)), silhouette)
+	for floor_index in range(9):
+		var floor_y := 214.0 + float(floor_index) * 55.0
+		for window_index in range(4):
+			var window_x := 899.0 + float(window_index) * 43.0
+			draw_rect(Rect2(Vector2(window_x, floor_y), Vector2(10, 21)), window if (floor_index + window_index) % 3 != 0 else Color("#6a5246"))
+	draw_rect(Rect2(Vector2(778, 699), Vector2(434, 21)), Color("#0b1016"))
 
 
 func _draw_player_sprite() -> void:
@@ -108,6 +174,20 @@ func _draw_player_sprite() -> void:
 	draw_rect(Rect2(Vector2(x + 3, y + 43), Vector2(13, 9)), Color("#cca55e"))
 	draw_rect(Rect2(Vector2(x + 40, y + 42), Vector2(16, 5)), steel)
 	draw_rect(Rect2(Vector2(x + 55, y + 40), Vector2(25, 4)), Color("#536876"))
+
+
+func _draw_drone_sprite() -> void:
+	var cyan := Color("#65d7c0")
+	var dark := Color("#315d67")
+	var core := Color("#d5fff2")
+	draw_rect(Rect2(Vector2(205, 190), Vector2(24, 16)), dark)
+	draw_rect(Rect2(Vector2(211, 184), Vector2(12, 6)), cyan)
+	draw_rect(Rect2(Vector2(198, 196), Vector2(7, 5)), cyan)
+	draw_rect(Rect2(Vector2(229, 196), Vector2(7, 5)), cyan)
+	draw_rect(Rect2(Vector2(212, 194), Vector2(10, 8)), core)
+	draw_rect(Rect2(Vector2(207, 207), Vector2(4, 3)), Color("#f0c978"))
+	draw_rect(Rect2(Vector2(223, 207), Vector2(4, 3)), Color("#f0c978"))
+	draw_string(ThemeDB.fallback_font, Vector2(191, 226), "ALLY %dT" % drone_turns, HORIZONTAL_ALIGNMENT_CENTER, 54, 9, cyan)
 
 
 func _draw_enemy_sprite(index: int) -> void:
@@ -137,23 +217,28 @@ func _load_profile() -> void:
 	if error == OK:
 		metal_level = int(profile.get_value("meta", "metal_level", 1))
 		metal_xp = int(profile.get_value("meta", "metal_xp", 0))
+		prologue_completed = bool(profile.get_value("meta", "prologue_completed", false))
 
 
 func _save_profile() -> void:
 	var profile := ConfigFile.new()
 	profile.set_value("meta", "metal_level", metal_level)
 	profile.set_value("meta", "metal_xp", metal_xp)
+	profile.set_value("meta", "prologue_completed", prologue_completed)
 	var error := profile.save("user://profile.cfg")
 	if error != OK:
 		push_error("Could not save Metal Level profile: %s" % error_string(error))
 
 
-func _start_new_run() -> void:
+func _start_new_run(for_prologue: bool = false) -> void:
+	prologue_active = for_prologue
 	state = "map"
 	run_finished = false
 	run_points = 0
 	reward_container.clear()
 	selected_reward_augment = -1
+	pending_reward_augment.clear()
+	pending_reward_boss = false
 	floor_map.clear()
 	current_node.clear()
 	current_map_node_id = ""
@@ -161,6 +246,10 @@ func _start_new_run() -> void:
 	visited_node_ids.clear()
 	augment_inventory.clear()
 	echo_inventory.clear()
+	echo_run_counters.clear()
+	echo_combat_state.clear()
+	echo_turn_state.clear()
+	vendor_removals_this_run = 0
 	turn_number = 1
 	pending_focus = 0
 	drone_turns = 0
@@ -180,11 +269,15 @@ func _start_new_run() -> void:
 		"marked_turns": 0,
 		"viral_percent": 0.0,
 		"turn_end_damage": 0,
+		"status_effects": {},
+		"next_skill_damage_bonus_percent": 0,
 		"corruption": 0,
 		"nanites": 0,
+		"temporary_hp": 0,
 	}
-	loadout = {"Head": {}, "Torso": {}, "Arm": {}, "Legs": {}}
-	_carry_augment(FloorData.augments()[0])
+	loadout = {}
+	for slot in SLOT_NAMES:
+		loadout[slot] = {}
 	cooldowns.clear()
 	used_consumables.clear()
 	singularity_used = false
@@ -199,20 +292,175 @@ func _start_new_run() -> void:
 	current_boss = FloorData.weighted_boss(rng)
 	floor_map = FloorMapGenerator.generate(rng, current_boss)
 	accessible_node_ids = [String(floor_map["start_id"])]
+	map_scroll_target_row = 0
 	concierge_respawned = false
 	matron_summons = 0
 	run_summary = ""
 	_refresh_ui()
 
 
-func _carry_augment(augment: Dictionary, store_replaced: bool = false) -> void:
-	var slot := String(augment["slot"])
+func _begin_prologue(mode: String) -> void:
+	prologue_mode = mode
+	prologue_stage = "intro"
+	prologue_active = true
+	state = "prologue_intro"
+	_refresh_ui()
+
+
+func _start_prologue_training() -> void:
+	if not prologue_active:
+		return
+	prologue_stage = "punch"
+	_start_new_run(true)
+	for slot in SLOT_NAMES:
+		loadout[slot] = {}
+	_recalculate_max_hp()
+	augment_inventory.clear()
+	consumable_inventory.clear()
+	echo_inventory.clear()
+	inventory_container = {
+		"augments": augment_inventory,
+		"consumables": consumable_inventory,
+		"echoes": echo_inventory,
+	}
+	player["inventory"] = inventory_container
+	current_node = {"title": "Training Simulation", "type": "prologue"}
+	var training_enemy := FloorData.make_enemy("Training Drone", "tutorial_dummy", 18, 3, Color("#65d7c0"))
+	_start_encounter({
+		"title": "Training Simulation",
+		"kind": "prologue",
+		"enemies": [training_enemy],
+	})
+	_refresh_ui()
+
+
+func _create_prologue_map() -> void:
+	var nodes := {
+		"prologue_encounter": {
+			"id": "prologue_encounter",
+			"title": "RUINED ROADSIDE",
+			"type": "event",
+			"row": 0,
+			"column": 0,
+			"connections": ["prologue_combat"],
+		},
+		"prologue_combat": {
+			"id": "prologue_combat",
+			"title": "ROAD AMBUSH",
+			"type": "combat",
+			"row": 1,
+			"column": 0,
+			"connections": ["prologue_rest"],
+		},
+		"prologue_rest": {
+			"id": "prologue_rest",
+			"title": "ROADSIDE SHELTER",
+			"type": "rest",
+			"row": 2,
+			"column": 0,
+			"connections": [],
+		},
+	}
+	floor_map = {
+		"start_id": "prologue_encounter",
+		"exit_id": "prologue_rest",
+		"nodes": nodes,
+		"rows": [
+			[nodes["prologue_encounter"]],
+			[nodes["prologue_combat"]],
+			[nodes["prologue_rest"]],
+		],
+	}
+	current_node.clear()
+	current_map_node_id = ""
+	visited_node_ids.clear()
+	accessible_node_ids = ["prologue_encounter"]
+	map_scroll_target_row = 0
+	prologue_stage = "map_entry"
+	prologue_road_event.clear()
+	state = "map"
+
+
+func _skip_prologue() -> void:
+	if not prologue_active:
+		return
+	prologue_completed = true
+	_save_profile()
+	_continue_after_prologue()
+
+
+func _continue_after_prologue() -> void:
+	prologue_active = false
+	if prologue_mode == "first_run":
+		_start_new_run()
+	else:
+		_show_main_menu()
+
+
+func _continue_from_prologue_outro() -> void:
+	if state != "prologue_outro":
+		return
+	_continue_after_prologue()
+
+
+func _carry_augment(augment: Dictionary, store_replaced: bool = false, target_slot: String = "") -> bool:
+	var slot := target_slot if not target_slot.is_empty() else _first_empty_compatible_slot(augment)
+	if slot.is_empty():
+		augment_inventory.append(augment.duplicate(true))
+		_log("No compatible empty slot for %s; added it to unequipped inventory." % String(augment.get("name", "Augment")))
+		return false
+	return _equip_augment_into_slot(augment, slot, store_replaced)
+
+
+func _equip_augment_into_slot(augment: Dictionary, slot: String, store_replaced: bool = false) -> bool:
+	if not SLOT_NAMES.has(slot) or not _augment_can_use_slot(augment, slot):
+		return false
 	var previous: Dictionary = loadout.get(slot, {})
 	if not previous.is_empty():
-		if store_replaced:
-			augment_inventory.append(previous.duplicate(true))
+		if not store_replaced:
+			return false
+		augment_inventory.append(previous.duplicate(true))
 	loadout[slot] = augment.duplicate(true)
 	_recalculate_max_hp()
+	return true
+
+
+func _augment_fits_slot(augment: Dictionary, slot: String) -> bool:
+	if EXTRA_SLOT_NAMES.has(slot):
+		return true
+	var augment_slot := String(augment.get("slot", ""))
+	match augment_slot:
+		"Arm":
+			return slot in ["Left Arm", "Right Arm"]
+		"Leg", "Legs":
+			return slot in ["Left Leg", "Right Leg"]
+		_:
+			return augment_slot == slot
+
+
+func _augment_can_use_slot(augment: Dictionary, slot: String) -> bool:
+	if not _augment_fits_slot(augment, slot):
+		return false
+	if EXTRA_SLOT_NAMES.has(slot):
+		return not augment.get("passives", []).is_empty() or _augment_has_overdrive(augment)
+	return true
+
+
+func _augment_has_overdrive(augment: Dictionary) -> bool:
+	for ability in augment.get("abilities", []):
+		if bool(ability.get("overdrive", false)):
+			return true
+	return false
+
+
+func _first_empty_compatible_slot(augment: Dictionary) -> String:
+	for slot in BODY_SLOT_NAMES:
+		if loadout.get(slot, {}).is_empty() and _augment_can_use_slot(augment, slot):
+			return slot
+	for slot in EXTRA_SLOT_NAMES:
+		if loadout.get(slot, {}).is_empty() and _augment_can_use_slot(augment, slot):
+			return slot
+	return ""
 
 
 func _equipped_softcap() -> int:
@@ -243,6 +491,19 @@ func _overdrive_unlocked() -> bool:
 	return _equipped_softcap() >= 60
 
 
+func _overdrive_damage_bonus_percent() -> int:
+	return maxi(0, _equipped_softcap() - 60) * 4
+
+
+func _overdrive_misfire_chance() -> int:
+	var softcap_over_unlock := maxi(0, _equipped_softcap() - 60)
+	var chance := floori(float(softcap_over_unlock) / 3.0) * 7
+	for slot in SLOT_NAMES:
+		chance += int(loadout.get(slot, {}).get("misfire_bonus", 0))
+	chance += int(player.get("misfire_modifier", 0))
+	return clampi(chance, 0, 100)
+
+
 func _ability_requirement_met(ability: Dictionary) -> bool:
 	if bool(ability.get("overdrive", false)) and not _overdrive_unlocked():
 		return false
@@ -256,6 +517,7 @@ func _open_inventory() -> void:
 	inventory_container["augments"] = augment_inventory
 	inventory_container["consumables"] = consumable_inventory
 	inventory_container["echoes"] = echo_inventory
+	vendor_slot_choices.clear()
 	state = "inventory"
 	_refresh_ui()
 
@@ -264,6 +526,20 @@ func _close_inventory() -> void:
 	if state != "inventory":
 		return
 	state = previous_state
+	_refresh_ui()
+
+
+func _equip_inventory_augment(augment_index: int, selector: OptionButton) -> void:
+	if state != "inventory" or augment_index < 0 or augment_index >= augment_inventory.size() or selector.selected < 0:
+		return
+	var slot := selector.get_item_text(selector.selected)
+	if not loadout.get(slot, {}).is_empty() or not _augment_can_use_slot(augment_inventory[augment_index], slot):
+		return
+	var augment: Dictionary = augment_inventory[augment_index]
+	if not _equip_augment_into_slot(augment, slot):
+		return
+	augment_inventory.remove_at(augment_index)
+	_log("Equipped %s in %s." % [String(augment["name"]), slot])
 	_refresh_ui()
 
 
@@ -278,6 +554,17 @@ func _enter_map_node(node_id: String) -> void:
 	current_map_node_id = node_id
 	visited_node_ids.append(node_id)
 	accessible_node_ids.clear()
+	if prologue_active and node_id == "prologue_combat":
+		prologue_stage = "route_combat"
+		var road_enemy := FloorData.make_enemy("Roadside Scavenger", "prologue_scavenger", 18, 3, Color("#b58a62"))
+		_start_encounter({
+			"title": "Road Ambush",
+			"kind": "prologue",
+			"enemies": [road_enemy],
+		})
+		return
+	if prologue_active and node_id == "prologue_encounter":
+		prologue_road_event = _random_prologue_road_event()
 	match String(current_node["type"]):
 		"combat", "elite":
 			var encounter_index := int(current_node["encounter_index"])
@@ -293,6 +580,7 @@ func _enter_map_node(node_id: String) -> void:
 			state = "event"
 			_refresh_ui()
 		"shop":
+			_generate_shop_stock()
 			state = "shop"
 			_refresh_ui()
 		"boss":
@@ -311,33 +599,34 @@ func _advance_to_map() -> void:
 	for next_id in current_node.get("connections", []):
 		if not visited_node_ids.has(String(next_id)):
 			accessible_node_ids.append(String(next_id))
+	var nodes: Dictionary = floor_map.get("nodes", {})
+	if not accessible_node_ids.is_empty():
+		map_scroll_target_row = int(nodes[String(accessible_node_ids[0])].get("row", map_scroll_target_row))
 	state = "map"
 	_refresh_ui()
 
 
-func _draw_map_connections() -> void:
-	var rows: Array = floor_map.get("rows", [])
-	for row_index in range(rows.size() - 1):
-		for node in rows[row_index]:
-			var start := _map_node_position(node)
-			for next_id in node.get("connections", []):
-				var next_node: Dictionary = floor_map["nodes"].get(String(next_id), {})
-				if not next_node.is_empty():
-					draw_line(start, _map_node_position(next_node), Color("#536471"), 3.0, true)
-
-
 func _map_node_position(node: Dictionary) -> Vector2:
-	var row_nodes: Array = floor_map["rows"][int(node["row"])]
+	var rows: Array = floor_map.get("rows", [])
+	if rows.is_empty():
+		return Vector2.ZERO
+	var row_index := int(node.get("row", 0))
+	if row_index < 0 or row_index >= rows.size():
+		return Vector2.ZERO
+	if prologue_active:
+		return Vector2(558.0, 206.0 - float(row_index) * 74.0)
+	var row_nodes: Array = rows[row_index]
 	var node_count := row_nodes.size()
-	var spacing := 390.0
-	var center_x := 640.0 + (float(int(node["column"])) - float(node_count - 1) / 2.0) * spacing
-	var center_y := 637.0 - float(int(node["row"])) * 87.0
+	var center_x := 558.0 + (float(int(node.get("column", 0))) - float(node_count - 1) / 2.0) * 330.0
+	var center_y := 42.0 + float(rows.size() - 1 - row_index) * 88.0
 	return Vector2(center_x, center_y)
 
 
 func _map_node_label(node: Dictionary, visited: bool = false) -> String:
 	var kind := String(node.get("type", ""))
 	if kind == "event":
+		if String(node.get("id", "")).begins_with("prologue_"):
+			return "CLEARED\nRANDOM ENCOUNTER" if visited else "RANDOM ENCOUNTER\nRUINED ROADSIDE"
 		return "CLEARED\n?" if visited else "?\nRANDOM ENCOUNTER"
 	if visited:
 		return "CLEARED\n%s" % String(node.get("title", ""))
@@ -355,9 +644,17 @@ func _start_encounter(encounter: Dictionary) -> void:
 	player["marked_turns"] = 0
 	player["viral_percent"] = 0.0
 	player["turn_end_damage"] = 0
+	player["temporary_hp"] = 0
+	player["status_effects"] = {}
+	player["status_trigger_turns"] = {}
+	player["next_skill_damage_bonus_percent"] = 0
+	player["last_damage_taken"] = 0
+	status_reaction_depth = 0
+	combat_took_damage = false
 	drone_turns = 0
 	drone_damage = 0
 	item_used_this_turn = false
+	combat_feed_expanded = false
 	battle_menu = "Abilities"
 	cooldowns.clear()
 	enemies = encounter["enemies"].duplicate(true)
@@ -368,6 +665,7 @@ func _start_encounter(encounter: Dictionary) -> void:
 
 	passive_triggers.clear()
 	_trigger_passives("combat_start")
+	EchoHandler.combat_started(self)
 
 	if encounter.get("kind", "") == "boss":
 		_set_boss_intro_enemies()
@@ -401,25 +699,37 @@ func _set_boss_intro_enemies() -> void:
 
 func _begin_player_turn() -> void:
 	turn_number += 1
+	if prologue_active and prologue_stage == "intent":
+		prologue_stage = "finish"
 	player["focus"] = int(player["focus_cap"]) + pending_focus
 	pending_focus = 0
+	StatusEffectHandler.focus_gained(player)
 	item_used_this_turn = false
+	echo_turn_state.erase("retaliate_triggered")
+	StatusEffectHandler.tick_turn_start(self, player, true)
+	var player_turn_skipped := StatusEffectHandler.resolve_player_turn_start(self)
+	StatusEffectHandler.tick_status_durations(player)
+	if player_turn_skipped:
+		if int(player["hp"]) <= 0:
+			_finish_run(false)
+			return
+		_assign_intents()
+		_end_player_turn()
+		return
 	for key in cooldowns.keys():
 		cooldowns[key] = maxi(0, int(cooldowns[key]) - 1)
-	if int(player["weak_turns"]) > 0:
+	if int(player["weak_turns"]) > 0 and not StatusEffectHandler.has_status(player, "fractured"):
 		player["weak_turns"] = int(player["weak_turns"]) - 1
-	if int(player["marked_turns"]) > 0:
+	if int(player["marked_turns"]) > 0 and not StatusEffectHandler.has_status(player, "gospel_marked"):
 		player["marked_turns"] = int(player["marked_turns"]) - 1
 	if int(player["damage_buff_turns"]) > 0:
 		player["damage_buff_turns"] = int(player["damage_buff_turns"]) - 1
 		if int(player["damage_buff_turns"]) == 0:
 			player["damage_buff"] = 0
-	if float(player["viral_percent"]) > 0.0:
-		_player_take_damage(maxi(1, roundi(float(player["max_hp"]) * float(player["viral_percent"]))), true)
-		_log("Viral Bloom costs %d HP." % maxi(1, roundi(float(player["max_hp"]) * float(player["viral_percent"]))))
 	if int(player["hp"]) <= 0:
 		_finish_run(false)
 		return
+	EchoHandler.turn_started(self)
 	_assign_intents()
 	_refresh_ui()
 
@@ -440,6 +750,8 @@ func _perform_action(action_key: String) -> void:
 	if state != "battle":
 		return
 	if action_key == "end_turn":
+		if prologue_active and prologue_stage == "turn":
+			prologue_stage = "intent"
 		_end_player_turn()
 		return
 	if action_key == "item" or action_key.begins_with("item:"):
@@ -447,22 +759,27 @@ func _perform_action(action_key: String) -> void:
 		_use_consumable(item_index)
 		return
 	if CombatActionHandler.perform(self, action_key):
+		if prologue_active:
+			if action_key == "punch" and prologue_stage == "punch":
+				prologue_stage = "block"
+			elif action_key == "block" and prologue_stage == "block":
+				prologue_stage = "turn"
 		_check_combat_state()
 		_refresh_ui()
 
 
-func _deal_damage_to_target(damage: int, block_pierce_percent: int = 0, target_override: int = -1) -> void:
+func _deal_damage_to_target(damage: int, block_pierce_percent: int = 0, target_override: int = -1, damage_type: String = "physical") -> void:
 	var target_index := selected_target if target_override < 0 else target_override
 	if target_index < 0 or target_index >= enemies.size():
 		return
 	if int(enemies[target_index]["hp"]) <= 0:
 		return
 	var final_damage := damage
-	if int(player["weak_turns"]) > 0:
+	if int(player["weak_turns"]) > 0 and not StatusEffectHandler.has_status(player, "fractured"):
 		final_damage = maxi(1, roundi(float(final_damage) * 0.95))
 	if int(player["damage_buff_turns"]) > 0:
 		final_damage = roundi(float(final_damage) * (1.0 + float(player["damage_buff"]) / 100.0))
-	if int(player["marked_turns"]) > 0:
+	if int(player["marked_turns"]) > 0 and not StatusEffectHandler.has_status(player, "gospel_marked"):
 		final_damage = roundi(float(final_damage) * 1.25)
 	var passive_bonus := PassiveHandler.damage_bonus_percent(self, target_index)
 	if passive_bonus > 0:
@@ -470,25 +787,31 @@ func _deal_damage_to_target(damage: int, block_pierce_percent: int = 0, target_o
 	if int(enemies[target_index]["marked"]) > 0:
 		final_damage = roundi(float(final_damage) * 1.25)
 	var enemy: Dictionary = enemies[target_index]
+	final_damage = StatusEffectHandler.modify_outgoing_damage(player, enemy, final_damage)
+	final_damage = StatusEffectHandler.modify_incoming_damage(enemy, final_damage, damage_type)
+	final_damage = StatusEffectHandler.consume_damage_barrier(self, enemy, final_damage)
 	var block_damage := int(enemy["block"])
 	if block_pierce_percent > 0:
 		block_damage = ceili(float(block_damage) * (100.0 - float(block_pierce_percent)) / 100.0)
 	var absorbed := mini(block_damage, final_damage)
 	enemy["block"] = maxi(0, int(enemy["block"]) - absorbed)
-	enemy["hp"] = maxi(0, int(enemy["hp"]) - (final_damage - absorbed))
+	var hp_damage := final_damage - absorbed
+	enemy["hp"] = maxi(0, int(enemy["hp"]) - hp_damage)
 	enemies[target_index] = enemy
+	StatusEffectHandler.after_damage_to_enemy(self, target_index, hp_damage)
 	if enemy["type"] == "butler" and int(enemy["block"]) > 0:
 		var reflected := maxi(1, roundi(float(absorbed) * 0.25))
 		_player_take_damage(reflected, true)
 		_log("Metallic Poise reflects %d true damage." % reflected)
 	if int(enemy["hp"]) <= 0:
+		StatusEffectHandler.on_enemy_defeated(self, target_index)
 		_log("%s is defeated." % enemy["name"])
 
 
 func _deal_aoe_damage(damage: int) -> void:
 	for index in range(enemies.size()):
 		if int(enemies[index]["hp"]) > 0:
-			_deal_damage_to_target(damage, 0, index)
+			_deal_damage_to_target(damage, 0, index, "aoe")
 
 
 func _any_enemy_hacked() -> bool:
@@ -517,6 +840,8 @@ func _gain_focus(amount: int, timing: String) -> void:
 		pending_focus += amount
 	else:
 		player["focus"] = int(player["focus"]) + amount
+	if amount > 0:
+		StatusEffectHandler.focus_gained(player)
 	_log("Gain %d Focus%s." % [amount, " next turn" if timing == "next_turn" else ""])
 
 
@@ -555,6 +880,9 @@ func _end_player_turn() -> void:
 	for index in range(action_count):
 		if index >= enemies.size() or int(enemies[index]["hp"]) <= 0:
 			continue
+		_tick_enemy_statuses(index)
+		if int(enemies[index]["hp"]) <= 0:
+			continue
 		_resolve_enemy_intent(index)
 		if int(player["hp"]) <= 0:
 			_finish_run(false)
@@ -577,7 +905,7 @@ func _end_player_turn() -> void:
 				return
 		drone_turns -= 1
 
-	_tick_enemy_statuses()
+	StatusEffectHandler.finish_turn(self, player, true)
 	player["block"] = 0
 	if int(player["hp"]) <= 0:
 		_finish_run(false)
@@ -619,41 +947,63 @@ func _resolve_absorb_growth(host_index: int) -> void:
 	_log("The Host absorbs %d Node(s), restoring HP and growing stronger." % node_count)
 
 
-func _tick_enemy_statuses() -> void:
-	for index in range(enemies.size()):
-		var enemy: Dictionary = enemies[index]
-		if int(enemy["hp"]) <= 0:
-			continue
-		if int(enemy["burn"]) > 0:
-			enemy["hp"] = maxi(0, int(enemy["hp"]) - int(enemy["burn"]))
-			enemy["burn"] = maxi(0, int(enemy["burn"]) - 1)
-		if int(enemy["hacked"]) > 0:
-			enemy["hacked"] = int(enemy["hacked"]) - 1
-		if int(enemy["marked"]) > 0:
-			enemy["marked"] = int(enemy["marked"]) - 1
-		enemies[index] = enemy
+func _tick_enemy_statuses(index: int) -> void:
+	var enemy: Dictionary = enemies[index]
+	StatusEffectHandler.tick_turn_start(self, enemy, false)
+	if int(enemy["burn"]) > 0:
+		enemy["hp"] = maxi(0, int(enemy["hp"]) - int(enemy["burn"]))
+		enemy["burn"] = maxi(0, int(enemy["burn"]) - 1)
+	if int(enemy["hacked"]) > 0 and not StatusEffectHandler.has_status(enemy, "hacked"):
+		enemy["hacked"] = int(enemy["hacked"]) - 1
+	if int(enemy["marked"]) > 0 and not StatusEffectHandler.has_status(enemy, "marked"):
+		enemy["marked"] = int(enemy["marked"]) - 1
+	StatusEffectHandler.tick_status_durations(enemy)
+	enemies[index] = enemy
 
 
-func _player_take_damage(amount: int, ignore_block: bool = false) -> void:
+func _player_take_damage(amount: int, ignore_block: bool = false, attacker_index: int = -1, damage_type: String = "physical") -> void:
+	if amount <= 0:
+		return
+	amount = StatusEffectHandler.modify_incoming_damage(player, amount, damage_type)
+	amount = StatusEffectHandler.consume_damage_barrier(self, player, amount)
 	if amount <= 0:
 		return
 	var remaining := amount
+	var absorbed_temporary := mini(int(player.get("temporary_hp", 0)), remaining)
+	player["temporary_hp"] = int(player.get("temporary_hp", 0)) - absorbed_temporary
+	remaining -= absorbed_temporary
 	if not ignore_block:
 		var absorbed := mini(int(player["block"]), remaining)
 		player["block"] = int(player["block"]) - absorbed
 		remaining -= absorbed
+	var hp_lost := mini(int(player["hp"]), remaining)
 	player["hp"] = maxi(0, int(player["hp"]) - remaining)
+	player["last_damage_taken"] = hp_lost
+	combat_took_damage = combat_took_damage or hp_lost > 0
+	StatusEffectHandler.after_damage_to_player(self, amount, attacker_index)
 
 
 func _heal(amount: int) -> void:
 	if amount <= 0:
 		return
+	if StatusEffectHandler.has_status(player, "null_pulse"):
+		_log("Null Pulse prevents healing.")
+		return
+	amount = maxi(0, roundi(float(amount) * maxf(0.0, 1.0 - 0.15 * float(StatusEffectHandler.effective_stacks(player, "rustburn")))))
+	if amount <= 0:
+		_log("Rustburn prevents healing.")
+		return
 	var before := int(player["hp"])
 	player["hp"] = mini(int(player["max_hp"]), before + amount)
-	_log("Recover %d HP." % (int(player["hp"]) - before))
+	var recovered := int(player["hp"]) - before
+	_log("Recover %d HP." % recovered)
+	EchoHandler.overheal(self, amount - recovered)
 
 
 func _remove_one_debuff() -> void:
+	if StatusEffectHandler.remove_one_debuff(player, rng):
+		_log("Removed a debuff.")
+		return
 	var removable: Array[String] = []
 	if int(player["weak_turns"]) > 0:
 		removable.append("weak_turns")
@@ -675,11 +1025,11 @@ func _remove_one_debuff() -> void:
 func _apply_random_debuff() -> void:
 	match rng.randi_range(0, 2):
 		0:
-			player["weak_turns"] = maxi(int(player["weak_turns"]), 2)
+			StatusEffectHandler.apply_to_actor(player, "fractured", 2)
 		1:
-			player["marked_turns"] = maxi(int(player["marked_turns"]), 2)
+			StatusEffectHandler.apply_to_actor(player, "gospel_marked", 2)
 		_:
-			player["viral_percent"] = maxf(float(player["viral_percent"]), 0.03)
+			StatusEffectHandler.apply_to_actor(player, "viral_bloom", 3, 1, {"percent": 0.03})
 	_log("The Singularity applies a random debuff.")
 
 
@@ -698,7 +1048,18 @@ func _all_enemies_defeated() -> bool:
 
 
 func _on_combat_won() -> void:
+	if prologue_active:
+		if String(current_node.get("id", "")) == "prologue_combat":
+			prologue_stage = "route_rest"
+			_advance_to_map()
+		else:
+			_create_prologue_map()
+			_refresh_ui()
+		return
 	var encounter_kind := String(current_node.get("type", "combat"))
+	EchoHandler.combat_ended(self)
+	if encounter_kind in ["elite", "boss"]:
+		EchoHandler.elite_or_boss_won(self)
 	var points := 50 if encounter_kind == "boss" else (25 if encounter_kind == "elite" else 15)
 	run_points += points
 	if encounter_kind == "boss":
@@ -731,6 +1092,13 @@ func _build_reward_container() -> void:
 	var drop_chance := 0.35 if encounter_kind == "combat" else (0.6 if encounter_kind == "elite" else 1.0)
 	if rng.randf() < drop_chance:
 		consumable_drop = FloorData.random_consumable(rng)
+	var echo_drops: Array = []
+	var echo_chance := 1.0 if encounter_kind == "elite" else (0.0 if encounter_kind == "combat" else 0.5)
+	if rng.randf() < echo_chance:
+		echo_drops.append(FloorData.random_echo(rng))
+	var boss_echo: Dictionary = _boss_echo_drop() if encounter_kind == "boss" else {}
+	if not boss_echo.is_empty() and not _has_echo(String(boss_echo["name"])):
+		echo_drops.append(boss_echo)
 	reward_container = {
 		"type": "combat_reward",
 		"nanites": nanite_payout,
@@ -739,6 +1107,7 @@ func _build_reward_container() -> void:
 			"choices": augment_choices,
 		},
 		"consumable": consumable_drop,
+		"echoes": echo_drops,
 	}
 	selected_reward_augment = -1
 
@@ -761,18 +1130,41 @@ func _claim_rewards() -> void:
 		return
 	var boss_reward := state == "boss_reward"
 	var augment: Dictionary = choices[selected_reward_augment]
-	var replaced: Dictionary = loadout.get(String(augment["slot"]), {})
-	_carry_augment(augment, true)
+	augment_inventory.append(augment.duplicate(true))
 	player["nanites"] = int(player.get("nanites", 0)) + int(reward_container.get("nanites", 0))
-	if not replaced.is_empty():
-		_log("%s replaces %s in the %s slot." % [augment["name"], replaced["name"], augment["slot"]])
-	else:
-		_log("Equipped %s in the %s slot." % [augment["name"], augment["slot"]])
 	_log("Collected %d Nanites." % int(reward_container.get("nanites", 0)))
 	var consumable: Dictionary = reward_container.get("consumable", {})
 	if not consumable.is_empty():
 		consumable_inventory.append(consumable.duplicate(true))
 		_log("Added %s to your consumables." % consumable["name"])
+	for echo in reward_container.get("echoes", []):
+		_acquire_echo(echo)
+	pending_reward_augment = augment.duplicate(true)
+	pending_reward_boss = boss_reward
+	state = "reward_equip"
+	_refresh_ui()
+
+
+func _resolve_reward_augment_equip(slot: String) -> void:
+	if state != "reward_equip" or pending_reward_augment.is_empty():
+		return
+	if not slot.is_empty():
+		if not SLOT_NAMES.has(slot) or not loadout.get(slot, {}).is_empty() or not _augment_can_use_slot(pending_reward_augment, slot):
+			push_error("Cannot equip reward augment into invalid or occupied slot: %s" % slot)
+			return
+		if not _equip_augment_into_slot(pending_reward_augment, slot):
+			push_error("Failed to equip reward augment into %s." % slot)
+			return
+		for augment_index in range(augment_inventory.size() - 1, -1, -1):
+			if String(augment_inventory[augment_index].get("name", "")) == String(pending_reward_augment.get("name", "")):
+				augment_inventory.remove_at(augment_index)
+				break
+		_log("Equipped %s in %s." % [String(pending_reward_augment["name"]), slot])
+	else:
+		_log("Kept %s in unequipped inventory." % String(pending_reward_augment["name"]))
+	var boss_reward := pending_reward_boss
+	pending_reward_augment.clear()
+	pending_reward_boss = false
 	if boss_reward:
 		_finish_run(true)
 		return
@@ -784,16 +1176,214 @@ func _resolve_event_choice(choice: String) -> void:
 	if state != "event":
 		return
 	match choice:
+		"prologue_supplies":
+			var heal_amount := int(prologue_road_event.get("heal_amount", 12))
+			_heal(heal_amount)
+			_log("You salvage roadside supplies and recover up to %d HP." % heal_amount)
+		"prologue_continue":
+			_log("You leave the ruined cart behind and continue up the road.")
 		"patch":
 			_heal(12)
 			_log("The fractured hallway yields a medical patch.")
 		"salvage":
 			player["nanites"] = int(player.get("nanites", 0)) + 25
 			_log("Salvaged 25 Nanites from the rift.")
+		"rift":
+			player["hp"] = maxi(1, int(player["hp"]) - 8)
+			_acquire_echo(_echo_by_name("Echo of the Shattered Gate"))
+		"fleshmonger":
+			_acquire_echo(_echo_by_name("Echo of the Fleshmonger"))
+		"leave":
+			_log("You leave the encounter untouched.")
+		"study":
+			player["nanites"] = int(player.get("nanites", 0)) + 10
+			_log("You study the signal and salvage 10 Nanites; lore collection is not implemented yet.")
 		_:
 			push_error("Unsupported event choice: %s" % choice)
 			return
 	_advance_to_map()
+
+
+func _random_prologue_road_event() -> Dictionary:
+	var encounters: Array[Dictionary] = [
+		{
+			"title": "WRECKED SERVICE CART",
+			"description": "A wrecked service cart blocks the road. A sealed med kit is wedged beneath the broken axle.",
+			"search_label": "SEARCH THE CART",
+			"heal_amount": 12,
+		},
+		{
+			"title": "COLLAPSED ROAD CLINIC",
+			"description": "An emergency clinic has caved in, but a marked first-aid case is still within reach.",
+			"search_label": "TAKE THE FIRST-AID CASE",
+			"heal_amount": 16,
+		},
+		{
+			"title": "ABANDONED SUPPLY LOCKER",
+			"description": "A roadside locker hangs open. A few sealed ration packs could help you recover.",
+			"search_label": "SEARCH THE LOCKER",
+			"heal_amount": 8,
+		},
+	]
+	return encounters[rng.randi_range(0, encounters.size() - 1)].duplicate(true)
+
+
+func _generate_shop_stock() -> void:
+	shop_augment_stock.clear()
+	shop_echo_stock.clear()
+	shop_consumable_stock.clear()
+	shop_tab = "Augments"
+	var excluded: Array = []
+	for augment in augment_inventory:
+		excluded.append(String(augment.get("name", "")))
+	for slot in SLOT_NAMES:
+		var equipped: Dictionary = loadout.get(slot, {})
+		if not equipped.is_empty():
+			excluded.append(String(equipped.get("name", "")))
+	for index in range(2):
+		var augment := FloorData.random_augment(rng, excluded)
+		if augment.is_empty():
+			push_error("Shop could not generate a distinct augment.")
+			break
+		excluded.append(String(augment["name"]))
+		shop_augment_stock.append({
+			"item": augment,
+			"price": _augment_price(augment),
+		})
+	excluded.clear()
+	for echo in echo_inventory:
+		excluded.append(String(echo.get("name", "")))
+	for index in range(2):
+		var echo := FloorData.random_echo(rng, excluded)
+		if echo.is_empty():
+			break
+		excluded.append(String(echo["name"]))
+		shop_echo_stock.append({
+			"item": echo,
+			"price": _echo_price(echo),
+		})
+	excluded.clear()
+	for index in range(3):
+		var consumable := FloorData.random_consumable(rng)
+		while excluded.has(String(consumable["name"])) and excluded.size() < FloorData.consumables().size():
+			consumable = FloorData.random_consumable(rng)
+		excluded.append(String(consumable["name"]))
+		shop_consumable_stock.append({
+			"item": consumable,
+			"price": 40,
+		})
+
+
+func _augment_price(augment: Dictionary) -> int:
+	match String(augment.get("rarity", "Common")):
+		"Uncommon":
+			return 150
+		"Rare":
+			return 200
+		_:
+			return 100
+
+
+func _echo_price(echo: Dictionary) -> int:
+	match String(echo.get("rarity", "Common")):
+		"Common":
+			return 200
+		"Uncommon":
+			return 250
+		_:
+			return 300
+
+
+func _purchase_shop_stock(stock_type: String, index: int) -> void:
+	if state != "shop":
+		return
+	var stock: Array = []
+	match stock_type:
+		"Augments":
+			stock = shop_augment_stock
+		"Echoes":
+			stock = shop_echo_stock
+		"Consumables":
+			stock = shop_consumable_stock
+		_:
+			push_error("Unsupported shop stock type: %s" % stock_type)
+			return
+	if index < 0 or index >= stock.size():
+		push_error("Shop stock index is out of range: %d" % index)
+		return
+	var entry: Dictionary = stock[index]
+	var price := int(entry["price"])
+	if int(player.get("nanites", 0)) < price:
+		_log("Not enough Nanites.")
+		_refresh_ui()
+		return
+	player["nanites"] = int(player["nanites"]) - price
+	var item: Dictionary = entry["item"]
+	match stock_type:
+		"Augments":
+			augment_inventory.append(item.duplicate(true))
+			_log("Bought %s. It is now in unequipped inventory." % String(item["name"]))
+		"Echoes":
+			_acquire_echo(item)
+		"Consumables":
+			consumable_inventory.append(item.duplicate(true))
+			_log("Bought %s." % String(item["name"]))
+	stock.remove_at(index)
+	_refresh_ui()
+
+
+func _vendor_removal_cost() -> int:
+	return VENDOR_REMOVE_BASE_COST + vendor_removals_this_run * VENDOR_REMOVE_COST_STEP
+
+
+func _remove_augment_at_vendor(slot: String) -> void:
+	if state != "shop" or not SLOT_NAMES.has(slot):
+		return
+	var augment: Dictionary = loadout.get(slot, {})
+	if augment.is_empty():
+		return
+	var cost := _vendor_removal_cost()
+	if int(player.get("nanites", 0)) < cost:
+		_log("Removal costs %d Nanites." % cost)
+		_refresh_ui()
+		return
+	player["nanites"] = int(player["nanites"]) - cost
+	vendor_removals_this_run += 1
+	loadout[slot] = {}
+	_recalculate_max_hp()
+	_log("Removed %s for %d Nanites." % [String(augment["name"]), cost])
+	_refresh_ui()
+
+
+func _replace_augment_at_vendor(slot: String, selector: OptionButton) -> void:
+	if state != "shop" or not SLOT_NAMES.has(slot) or selector.selected < 0:
+		return
+	var equipped: Dictionary = loadout.get(slot, {})
+	if equipped.is_empty():
+		return
+	var augment_index := selector.get_item_id(selector.selected)
+	if augment_index < 0 or augment_index >= augment_inventory.size():
+		return
+	var replacement: Dictionary = augment_inventory[augment_index]
+	if not _augment_can_use_slot(replacement, slot):
+		push_error("Augment %s cannot be equipped in %s." % [replacement.get("name", "<unnamed>"), slot])
+		return
+	var cost := _vendor_removal_cost()
+	if int(player.get("nanites", 0)) < cost:
+		_log("Replacement costs %d Nanites." % cost)
+		_refresh_ui()
+		return
+	player["nanites"] = int(player["nanites"]) - cost
+	vendor_removals_this_run += 1
+	augment_inventory.remove_at(augment_index)
+	if not _equip_augment_into_slot(replacement, slot, true):
+		player["nanites"] = int(player["nanites"]) + cost
+		vendor_removals_this_run -= 1
+		augment_inventory.insert(augment_index, replacement)
+		push_error("Vendor failed to equip a validated replacement in %s." % slot)
+		return
+	_log("%s replaced the %s-slot augment for %d Nanites." % [String(replacement["name"]), slot, cost])
+	_refresh_ui()
 
 
 func _buy_shop_item(item_name: String, cost: int) -> void:
@@ -803,13 +1393,13 @@ func _buy_shop_item(item_name: String, cost: int) -> void:
 		_log("Not enough Nanites.")
 		_refresh_ui()
 		return
-	if item_name != "Nanite Injection Vial":
-		push_error("Unknown shop item: %s" % item_name)
+	if item_name == "Nanite Injection Vial":
+		player["nanites"] = int(player["nanites"]) - cost
+		consumable_inventory.append(FloorData.consumables()[0].duplicate(true))
+		_log("Bought %s for %d Nanites." % [item_name, cost])
+		_refresh_ui()
 		return
-	player["nanites"] = int(player["nanites"]) - cost
-	consumable_inventory.append(FloorData.consumables()[0].duplicate(true))
-	_log("Bought %s for %d Nanites." % [item_name, cost])
-	_advance_to_map()
+	push_error("Unknown shop item: %s" % item_name)
 
 
 func _leave_shop() -> void:
@@ -822,6 +1412,13 @@ func _take_rest() -> void:
 		return
 	var amount := roundi(float(int(player["max_hp"])) * 0.3)
 	_heal(amount)
+	if prologue_active and String(current_node.get("id", "")) == "prologue_rest":
+		prologue_stage = "complete"
+		prologue_completed = true
+		_save_profile()
+		state = "prologue_outro"
+		_refresh_ui()
+		return
 	_advance_to_map()
 
 
@@ -855,6 +1452,11 @@ func _tune_effects(effects: Array) -> Array:
 
 
 func _finish_run(victory: bool) -> void:
+	if prologue_active:
+		state = "prologue_intro"
+		prologue_stage = "intro"
+		_refresh_ui()
+		return
 	if run_finished:
 		return
 	run_finished = true
@@ -885,6 +1487,50 @@ func _has_augment(augment_name: String) -> bool:
 	return false
 
 
+func _has_echo(echo_name: String) -> bool:
+	return EchoHandler.has_echo(self, echo_name)
+
+
+func _acquire_echo(echo: Dictionary) -> void:
+	if echo.is_empty():
+		push_error("Cannot acquire an unknown Echo.")
+		return
+	var echo_name := String(echo.get("name", ""))
+	if echo_name.is_empty():
+		push_error("Cannot acquire an Echo without a name.")
+		return
+	if _has_echo(echo_name):
+		_log("Already carrying %s." % echo_name)
+		return
+	echo_inventory.append(echo.duplicate(true))
+	inventory_container["echoes"] = echo_inventory
+	_log("Acquired %s." % echo_name)
+
+
+func _echo_by_name(echo_name: String) -> Dictionary:
+	for echo in FloorData.echoes():
+		if String(echo.get("name", "")) == echo_name:
+			return echo
+	push_error("Unknown Echo: %s" % echo_name)
+	return {}
+
+
+func _boss_echo_drop() -> Dictionary:
+	match String(current_boss.get("type", "")):
+		"boss_concierge":
+			return _echo_by_name("Echo of Rusted Glory")
+		"boss_challenger":
+			return _echo_by_name("Echo of Overdrive's Shadow")
+	return {}
+
+
+func _echo_names(echoes: Array) -> PackedStringArray:
+	var names: PackedStringArray = []
+	for echo in echoes:
+		names.append(String(echo.get("name", "Echo")))
+	return names
+
+
 func _log(message: String) -> void:
 	combat_log.append(message)
 	while combat_log.size() > 5:
@@ -894,23 +1540,367 @@ func _log(message: String) -> void:
 func _refresh_ui() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	hover_tooltip_source = null
+	hover_tooltip_text = ""
+	hover_tooltip_pinned = false
+	hover_tooltip_panel = null
+	hover_tooltip_body = null
+	hover_tooltip_definition = null
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
 	queue_redraw()
-	_draw_header()
-	match state:
-		"map": _draw_map_ui()
-		"battle": _draw_battle_ui()
-		"reward", "boss_reward": _draw_reward_ui()
-		"rest": _draw_rest_ui()
-		"event": _draw_event_ui()
-		"shop": _draw_shop_ui()
-		"inventory": _draw_inventory_ui()
-		"complete", "game_over": _draw_end_ui()
+	if state == "title":
+		_draw_title_ui()
+	elif state == "main_menu":
+		_draw_main_menu_ui()
+	elif state in ["prologue_intro", "prologue_outro"]:
+		_draw_prologue_ui()
+	else:
+		_draw_header()
+		match state:
+			"map": _draw_map_ui()
+			"battle": _draw_battle_ui()
+			"reward", "boss_reward": _draw_reward_ui()
+			"reward_equip": _draw_reward_equip_ui()
+			"rest": _draw_rest_ui()
+			"event": _draw_event_ui()
+			"shop": _draw_shop_ui()
+			"inventory": _draw_inventory_ui()
+			"complete", "game_over": _draw_end_ui()
+	_register_hover_tooltips()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		if event.pressed and hover_tooltip_source != null:
+			hover_tooltip_pinned = true
+			get_viewport().set_input_as_handled()
+		elif not event.pressed:
+			hover_tooltip_pinned = false
+			_update_hover_tooltip_visibility()
+	elif event is InputEventMouseMotion:
+		_update_hover_tooltip_visibility()
+
+
+func _register_hover_tooltips() -> void:
+	_register_hover_tooltips_in(self)
+	_create_hover_tooltip_ui()
+
+
+func _register_hover_tooltips_in(parent: Node) -> void:
+	for child in parent.get_children():
+		if child is Control:
+			var control := child as Control
+			if not control.tooltip_text.is_empty():
+				control.set_meta("hover_tooltip_text", control.tooltip_text)
+				control.tooltip_text = ""
+				if control.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+					control.mouse_filter = Control.MOUSE_FILTER_PASS
+				control.mouse_entered.connect(_on_hover_tooltip_entered.bind(control))
+				control.mouse_exited.connect(_on_hover_tooltip_exited.bind(control))
+		_register_hover_tooltips_in(child)
+
+
+func _create_hover_tooltip_ui() -> void:
+	var panel := PanelContainer.new()
+	panel.name = "PinnedHoverTooltip"
+	panel.custom_minimum_size = Vector2(460, 224)
+	panel.size = Vector2(460, 224)
+	panel.visible = false
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.z_index = 100
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#111a22f5")
+	style.border_color = CYAN
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 10
+	style.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", style)
+	add_child(panel)
+	hover_tooltip_panel = panel
+
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 5)
+	panel.add_child(layout)
+	var body := RichTextLabel.new()
+	body.name = "TooltipText"
+	body.custom_minimum_size = Vector2(430, 143)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.mouse_filter = Control.MOUSE_FILTER_STOP
+	body.add_theme_font_size_override("normal_font_size", 12)
+	body.add_theme_color_override("default_color", TEXT)
+	body.meta_hover_started.connect(_on_hover_tooltip_keyword_entered)
+	body.meta_hover_ended.connect(_on_hover_tooltip_keyword_exited)
+	layout.add_child(body)
+	hover_tooltip_body = body
+	var definition := Label.new()
+	definition.name = "KeywordDefinition"
+	definition.custom_minimum_size = Vector2(430, 32)
+	definition.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	definition.add_theme_font_size_override("font_size", 11)
+	definition.add_theme_color_override("font_color", GOLD)
+	definition.visible = false
+	definition.mouse_exited.connect(_on_hover_tooltip_definition_exited)
+	layout.add_child(definition)
+	hover_tooltip_definition = definition
+	var hint := Label.new()
+	hint.text = "Hold RIGHT MOUSE BUTTON to pin · hover underlined keywords for definitions"
+	hint.add_theme_font_size_override("font_size", 9)
+	hint.add_theme_color_override("font_color", MUTED)
+	layout.add_child(hint)
+
+
+func _on_hover_tooltip_entered(control: Control) -> void:
+	if not control.has_meta("hover_tooltip_text") or hover_tooltip_panel == null:
+		return
+	if hover_tooltip_pinned:
+		return
+	hover_tooltip_source = control
+	hover_tooltip_text = String(control.get_meta("hover_tooltip_text"))
+	hover_tooltip_pinned = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	hover_tooltip_definition.visible = false
+	hover_tooltip_body.clear()
+	_append_hover_tooltip_text(hover_tooltip_text)
+	hover_tooltip_panel.visible = true
+	_position_hover_tooltip()
+
+
+func _on_hover_tooltip_exited(control: Control) -> void:
+	if control != hover_tooltip_source:
+		return
+	_update_hover_tooltip_visibility()
+
+
+func _update_hover_tooltip_visibility() -> void:
+	if hover_tooltip_panel == null or not hover_tooltip_panel.visible or hover_tooltip_pinned:
+		return
+	var pointer := get_global_mouse_position()
+	var over_source := is_instance_valid(hover_tooltip_source) and hover_tooltip_source.get_global_rect().has_point(pointer)
+	var over_tooltip := hover_tooltip_panel.get_global_rect().has_point(pointer)
+	if not over_source and not over_tooltip:
+		hover_tooltip_source = null
+		hover_tooltip_text = ""
+		hover_tooltip_panel.visible = false
+
+
+func _position_hover_tooltip() -> void:
+	if hover_tooltip_panel == null:
+		return
+	var pointer := get_global_mouse_position()
+	var viewport_size := get_viewport_rect().size
+	var panel_size := hover_tooltip_panel.size
+	var popup_position := pointer + Vector2(18, 18)
+	if popup_position.x + panel_size.x > viewport_size.x:
+		popup_position.x = pointer.x - panel_size.x - 18
+	if popup_position.y + panel_size.y > viewport_size.y:
+		popup_position.y = pointer.y - panel_size.y - 18
+	hover_tooltip_panel.global_position = popup_position.clamp(Vector2.ZERO, viewport_size - panel_size)
+
+
+func _tooltip_glossary() -> Dictionary:
+	var glossary := {}
+	for status in StatusEffectHandler.status_names():
+		glossary[status] = {
+			"label": StatusEffectHandler.label(status),
+			"definition": StatusEffectHandler.glossary_definition(status),
+		}
+	glossary["damage_buff"] = {
+		"label": "Damage Buff",
+		"definition": "Increases your outgoing damage by the displayed percentage for the remaining turns.",
+	}
+	glossary["buff"] = {
+		"label": "Buff",
+		"definition": "A positive effect that improves a combatant or grants a beneficial ability.",
+	}
+	glossary["debuff"] = {
+		"label": "Debuff",
+		"definition": "A negative effect that harms, weakens, or restricts a combatant.",
+	}
+	glossary["block"] = {
+		"label": "Block",
+		"definition": "Block absorbs incoming damage before it reduces HP.",
+	}
+	glossary["focus"] = {
+		"label": "Focus",
+		"definition": "Focus pays ability costs and refreshes to its current cap at the start of your turn.",
+	}
+	glossary["gospel_mark"] = {
+		"label": "Gospel Mark",
+		"definition": StatusEffectHandler.glossary_definition("gospel_marked"),
+	}
+	return glossary
+
+
+func _append_hover_tooltip_text(text: String) -> void:
+	var glossary := _tooltip_glossary()
+	var cursor := 0
+	while cursor < text.length():
+		var next_position := text.length()
+		var next_label := ""
+		var next_key := ""
+		for key in glossary:
+			var keyword := String(glossary[key]["label"])
+			var found := _find_hover_keyword(text, keyword, cursor)
+			if found >= 0 and (found < next_position or (found == next_position and keyword.length() > next_label.length())):
+				next_position = found
+				next_label = keyword
+				next_key = String(key)
+		if next_key.is_empty():
+			hover_tooltip_body.append_text(text.substr(cursor))
+			break
+		if next_position > cursor:
+			hover_tooltip_body.append_text(text.substr(cursor, next_position - cursor))
+		hover_tooltip_body.push_meta("status:" + next_key)
+		hover_tooltip_body.append_text(text.substr(next_position, next_label.length()))
+		hover_tooltip_body.pop()
+		cursor = next_position + next_label.length()
+
+
+func _find_hover_keyword(text: String, keyword: String, from_index: int) -> int:
+	var search_from := from_index
+	while search_from < text.length():
+		var found := text.findn(keyword, search_from)
+		if found < 0:
+			return -1
+		var before_is_word := found > 0 and _is_hover_word_character(text.unicode_at(found - 1))
+		var after_index := found + keyword.length()
+		var after_is_word := after_index < text.length() and _is_hover_word_character(text.unicode_at(after_index))
+		if not before_is_word and not after_is_word:
+			return found
+		search_from = found + keyword.length()
+	return -1
+
+
+func _is_hover_word_character(character: int) -> bool:
+	return (
+		(character >= 48 and character <= 57)
+		or (character >= 65 and character <= 90)
+		or (character >= 97 and character <= 122)
+		or character == 95
+	)
+
+
+func _on_hover_tooltip_keyword_entered(meta: Variant) -> void:
+	var meta_text := String(meta)
+	if not meta_text.begins_with("status:"):
+		return
+	var key := meta_text.trim_prefix("status:")
+	var glossary: Dictionary = _tooltip_glossary()
+	if not glossary.has(key):
+		return
+	var entry: Dictionary = glossary[key]
+	hover_tooltip_definition.text = "%s: %s" % [String(entry["label"]), String(entry["definition"])]
+	hover_tooltip_definition.visible = true
+
+
+func _on_hover_tooltip_keyword_exited(_meta: Variant) -> void:
+	if hover_tooltip_definition != null and not hover_tooltip_definition.get_global_rect().has_point(get_global_mouse_position()):
+		hover_tooltip_definition.visible = false
+
+
+func _on_hover_tooltip_definition_exited() -> void:
+	if hover_tooltip_definition != null:
+		hover_tooltip_definition.visible = false
+
+
+func _show_main_menu() -> void:
+	state = "main_menu"
+	_refresh_ui()
+
+
+func _start_from_main_menu() -> void:
+	if state != "main_menu":
+		return
+	if prologue_completed:
+		_start_new_run()
+	else:
+		_begin_prologue("first_run")
+
+
+func _replay_prologue() -> void:
+	if state == "main_menu":
+		_begin_prologue("replay")
+
+
+func _toggle_rarity_ability_count_prototype() -> void:
+	if state != "main_menu":
+		return
+	rarity_ability_count_prototype = not rarity_ability_count_prototype
+	_refresh_ui()
+
+
+func _draw_title_ui() -> void:
+	_add_label("VEGA CORPORATION PRESENTS", Vector2(112, 145), Vector2(520, 25), 13, CYAN)
+	_add_label("TOWER", Vector2(103, 191), Vector2(600, 84), 64, TEXT)
+	_add_label("OF VEGA", Vector2(108, 274), Vector2(650, 73), 50, GOLD)
+	_add_label("ASCEND. ADAPT. SURVIVE.", Vector2(115, 368), Vector2(520, 25), 15, MUTED)
+	_add_label("A chrome-soaked climb through the ruins of paradise.", Vector2(115, 401), Vector2(520, 25), 13, MUTED)
+	_add_button("ENTER THE TOWER", Rect2(115, 477, 300, 54), Callable(self, "_show_main_menu"), CYAN)
+	_add_label("PIXEL ART ROGUELIKE  ·  FLOOR 01", Vector2(115, 658), Vector2(450, 20), 11, MUTED)
+
+
+func _draw_main_menu_ui() -> void:
+	_add_label("TOWER OF VEGA", Vector2(115, 139), Vector2(600, 52), 38, TEXT)
+	_add_label("THE TOWER IS WAITING.", Vector2(119, 195), Vector2(500, 25), 14, GOLD)
+	_add_panel(Rect2(108, 254, 438, 375), PANEL, BORDER)
+	_add_label("MAIN MENU", Vector2(138, 274), Vector2(370, 28), 16, CYAN)
+	_add_button("START CLIMB", Rect2(138, 326, 350, 50), Callable(self, "_start_from_main_menu"), GREEN)
+	_add_button("PLAY PROLOGUE" if not prologue_completed else "REPLAY PROLOGUE", Rect2(138, 388, 350, 42), Callable(self, "_replay_prologue"), CYAN)
+	_add_label("METAL LEVEL  %d" % metal_level, Vector2(140, 448), Vector2(320, 25), 15, GOLD)
+	_add_label("%d / %d META XP" % [metal_xp, metal_level * 100], Vector2(140, 478), Vector2(320, 22), 12, MUTED)
+	_add_button(
+		"REGULAR ABILITY CAP: %s" % ("ON" if rarity_ability_count_prototype else "OFF"),
+		Rect2(138, 516, 350, 36),
+		Callable(self, "_toggle_rarity_ability_count_prototype"),
+		GOLD if rarity_ability_count_prototype else MUTED
+	)
+	_add_button("QUIT", Rect2(138, 562, 150, 38), Callable(self, "_quit_game"), RED)
+	_add_label("Regular abilities: Common 1 · Uncommon 2 · Rare 3; specials added.", Vector2(138, 604), Vector2(390, 20), 10, MUTED)
+
+
+func _draw_prologue_ui() -> void:
+	_add_panel(Rect2(180, 119, 920, 476), PANEL, BORDER)
+	if state == "prologue_intro":
+		_add_label("FIRST CONTACT", Vector2(230, 160), Vector2(820, 46), 32, CYAN)
+		_add_label(
+			"Vega's tower is a broadcast death game.\nYou have 3 Focus each turn.\nSpend it on Punch to attack or Block to defend.\nEnemy intent is shown before you end your turn.",
+			Vector2(232, 235),
+			Vector2(790, 132),
+			17,
+			TEXT
+		)
+		_add_label("Try the basics against a low-risk training drone. You can skip at any time.", Vector2(232, 382), Vector2(790, 44), 14, MUTED)
+		_add_button("BEGIN TRAINING", Rect2(232, 477, 270, 50), Callable(self, "_start_prologue_training"), GREEN)
+		_add_button("SKIP", Rect2(518, 477, 170, 50), Callable(self, "_skip_prologue"), BORDER)
+		return
+	_add_label("THE TOWER AWAITS", Vector2(230, 160), Vector2(820, 46), 32, GOLD)
+	_add_label(
+		"You made it along the ruined road: found an encounter, survived a fight, and rested before the tower.\n\nYour first climb is ready. More routes and challenges wait above.",
+		Vector2(232, 235),
+		Vector2(790, 132),
+		17,
+		TEXT
+	)
+	_add_label("Prologue complete. You can replay it from the main menu.", Vector2(232, 382), Vector2(790, 44), 14, MUTED)
+	_add_button("CONTINUE TO THE TOWER" if prologue_mode == "first_run" else "RETURN TO MENU", Rect2(232, 477, 320, 50), Callable(self, "_continue_from_prologue_outro"), GREEN)
+
+
+func _quit_game() -> void:
+	get_tree().quit()
 
 
 func _draw_header() -> void:
+	if prologue_active:
+		_add_label("TOWER OF VEGA", Vector2(30, 18), Vector2(390, 38), 27, TEXT)
+		var prologue_header := "FIRST CONTACT  /  THE RUINED ROAD" if state == "map" else "FIRST CONTACT  /  TRAINING SIMULATION"
+		_add_label(prologue_header, Vector2(32, 55), Vector2(620, 20), 12, CYAN)
+		_add_button("SKIP TUTORIAL", Rect2(1080, 24, 166, 38), Callable(self, "_skip_prologue"), RED)
+		return
 	_add_label("TOWER OF VEGA", Vector2(30, 18), Vector2(390, 38), 27, TEXT)
 	_add_label("FLOOR 01  /  THE ROTTING RESORT", Vector2(32, 55), Vector2(520, 20), 12, CYAN)
 	var node_text := "NODE MAP" if state == "map" else "INVENTORY" if state == "inventory" else String(current_node.get("title", "FLOOR 1"))
@@ -924,36 +1914,268 @@ func _draw_header() -> void:
 
 
 func _draw_progress_track() -> void:
-	var labels := ["ENTRY", "CROSSROADS", "DEPTHS", "ROUTE", "REST", "BOSS"]
-	for row_index in range(labels.size()):
-		var row_nodes: Array = floor_map.get("rows", [])[row_index] if row_index < floor_map.get("rows", []).size() else []
-		var completed := false
-		var active := false
-		for node in row_nodes:
-			completed = completed or visited_node_ids.has(String(node["id"]))
-			active = active or accessible_node_ids.has(String(node["id"]))
-		var tint := CYAN if completed or active else MUTED
-		var marker := "◆ " if completed else "▸ " if active else "· "
-		_add_label(marker + labels[row_index], Vector2(32.0 + float(row_index) * 158.0, 81), Vector2(145, 18), 11, tint)
+	var rows: Array = floor_map.get("rows", [])
+	if rows.size() < 3:
+		return
+	var encounter_rows := rows.size() - 2
+	var current_row := _current_map_depth()
+	_add_label(
+		"CLIMB  ·  ENCOUNTER %d / %d  ·  REST %d  ·  BOSS %d" % [
+			mini(current_row + 1, encounter_rows),
+			encounter_rows,
+			encounter_rows + 1,
+			encounter_rows + 2,
+		],
+		Vector2(32, 81),
+		Vector2(900, 18),
+		11,
+		CYAN
+	)
+
+
+func _current_map_depth() -> int:
+	var nodes: Dictionary = floor_map.get("nodes", {})
+	if not accessible_node_ids.is_empty():
+		return int(nodes.get(String(accessible_node_ids[0]), {}).get("row", 0))
+	if not visited_node_ids.is_empty():
+		return int(nodes.get(String(visited_node_ids.back()), {}).get("row", 0))
+	return 0
 
 
 func _draw_map_ui() -> void:
 	_add_panel(Rect2(54, 117, 1172, 575), PANEL, BORDER)
-	_add_label("FLOOR 1 · THE ROTTING RESORT", Vector2(82, 130), Vector2(550, 32), 23, CYAN)
-	_add_label("Choose a connected node. The boss and rest are always at this floor's end.", Vector2(83, 163), Vector2(930, 24), 13, MUTED)
+	var map_title := "THE RUINED ROAD" if prologue_active else "FLOOR 1 · THE ROTTING RESORT"
+	var map_instruction := "Follow the only route: handle the roadside encounter, survive the ambush, then rest." if prologue_active else "Choose a connected node. Scroll vertically to explore the full climb; Rest and the boss are at the end."
+	_add_label(map_title, Vector2(82, 130), Vector2(550, 32), 23, CYAN)
+	_add_label(map_instruction, Vector2(83, 163), Vector2(1080, 24), 13, MUTED)
 	var rows: Array = floor_map.get("rows", [])
+	if rows.is_empty():
+		push_error("Cannot draw the map because its generated rows are empty.")
+		return
+	var viewport := ScrollContainer.new()
+	viewport.position = Vector2(82, 199)
+	viewport.size = Vector2(1116, 421)
+	viewport.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	viewport.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	add_child(viewport)
+	var map_height := 84.0 + float(rows.size() - 1) * 88.0
+	var map_canvas := Control.new()
+	map_canvas.custom_minimum_size = Vector2(1116, map_height)
+	map_canvas.size = Vector2(1116, map_height)
+	map_canvas.mouse_filter = Control.MOUSE_FILTER_PASS
+	viewport.add_child(map_canvas)
+	if prologue_active:
+		_add_prologue_road_backdrop(map_canvas)
+
+	var nodes: Dictionary = floor_map.get("nodes", {})
+	for row in rows:
+		for node in row:
+			for next_id in node.get("connections", []):
+				var next_node: Dictionary = nodes.get(String(next_id), {})
+				if not next_node.is_empty():
+					_add_map_connection(map_canvas, _map_node_position(node), _map_node_position(next_node))
 	for row in rows:
 		for node in row:
 			var node_id := String(node["id"])
 			var center := _map_node_position(node)
-			var rect := Rect2(center - Vector2(100, 25), Vector2(200, 50))
 			var visited := visited_node_ids.has(node_id)
 			var reachable := accessible_node_ids.has(node_id)
 			var kind := String(node["type"])
 			var accent := _node_color(kind)
-			var node_label := _map_node_label(node, visited)
-			_add_button(node_label, rect, Callable(self, "_enter_map_node").bind(node_id), accent, not reachable)
-	_add_label("Generated for this floor only · Route choices lead to combat, events, a trader, a rest, and the selected boss.", Vector2(83, 651), Vector2(1060, 22), 11, MUTED)
+			var button := Button.new()
+			button.text = _map_node_label(node, visited)
+			button.position = center - Vector2(100, 25)
+			button.size = Vector2(200, 50)
+			button.disabled = not reachable
+			button.focus_mode = Control.FOCUS_NONE
+			button.add_theme_font_size_override("font_size", 11)
+			button.add_theme_color_override("font_color", TEXT)
+			button.tooltip_text = "Random encounter" if kind == "event" else String(node.get("title", kind.capitalize()))
+			for state_name in ["normal", "hover", "pressed", "disabled"]:
+				var style := StyleBoxFlat.new()
+				style.bg_color = Color("#283744") if state_name == "normal" else Color("#344852") if state_name == "hover" else Color("#1b252e") if state_name == "pressed" else Color("#20252b")
+				style.border_color = accent if state_name != "disabled" else BORDER.darkened(0.3)
+				style.set_border_width_all(2)
+				button.add_theme_stylebox_override(state_name, style)
+			button.pressed.connect(Callable(self, "_enter_map_node").bind(node_id))
+			map_canvas.add_child(button)
+	call_deferred("_set_map_scroll_position", viewport, _map_node_position({"row": map_scroll_target_row, "column": 0}).y)
+	var map_footer := "Follow the connected nodes to the tower lift." if prologue_active else "Scroll up toward the tower summit; scroll down to review earlier routes."
+	if prologue_active:
+		map_footer = "Ruined Road  ·  Random Encounter  →  Combat  →  Rest"
+	_add_label(map_footer, Vector2(83, 651), Vector2(1060, 22), 11, MUTED)
+
+
+func _add_prologue_road_backdrop(map_canvas: Control) -> void:
+	_add_prologue_ruins(map_canvas, false)
+	_add_prologue_ruins(map_canvas, true)
+
+	var tower_color := Color("#343d43")
+	var tower_window := Color("#d0a85e")
+	for block in [
+		Rect2(Vector2(536, 3), Vector2(44, 24)),
+		Rect2(Vector2(544, -5), Vector2(28, 8)),
+		Rect2(Vector2(550, -13), Vector2(16, 8)),
+		Rect2(Vector2(530, 11), Vector2(6, 16)),
+		Rect2(Vector2(580, 11), Vector2(6, 16)),
+	]:
+		var tower_block := ColorRect.new()
+		tower_block.position = block.position
+		tower_block.size = block.size
+		tower_block.color = tower_color
+		tower_block.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map_canvas.add_child(tower_block)
+	for block in [
+		Rect2(Vector2(550, 6), Vector2(5, 7)),
+		Rect2(Vector2(563, 6), Vector2(5, 7)),
+		Rect2(Vector2(550, 17), Vector2(5, 6)),
+		Rect2(Vector2(563, 17), Vector2(5, 6)),
+	]:
+		var window := ColorRect.new()
+		window.position = block.position
+		window.size = block.size
+		window.color = tower_window
+		window.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map_canvas.add_child(window)
+
+	var road := Polygon2D.new()
+	road.polygon = PackedVector2Array([
+		Vector2(392, 260),
+		Vector2(466, 0),
+		Vector2(650, 0),
+		Vector2(724, 260),
+	])
+	road.color = Color("#252b31")
+	map_canvas.add_child(road)
+
+	for edge_points in [
+		PackedVector2Array([Vector2(392, 260), Vector2(466, 0)]),
+		PackedVector2Array([Vector2(724, 260), Vector2(650, 0)]),
+	]:
+		var road_edge := Line2D.new()
+		road_edge.points = edge_points
+		road_edge.width = 5.0
+		road_edge.default_color = Color("#75644e")
+		map_canvas.add_child(road_edge)
+
+	for mark_y in [35.0, 96.0, 157.0, 218.0]:
+		var road_mark := ColorRect.new()
+		road_mark.position = Vector2(555, mark_y)
+		road_mark.size = Vector2(6, 18)
+		road_mark.color = Color("#81785f")
+		road_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map_canvas.add_child(road_mark)
+
+	for debris in [
+		Rect2(Vector2(380, 47), Vector2(18, 8)),
+		Rect2(Vector2(405, 159), Vector2(11, 12)),
+		Rect2(Vector2(675, 82), Vector2(15, 9)),
+		Rect2(Vector2(710, 201), Vector2(17, 11)),
+		Rect2(Vector2(438, 230), Vector2(9, 8)),
+		Rect2(Vector2(660, 43), Vector2(10, 7)),
+		Rect2(Vector2(520, 177), Vector2(8, 4)),
+		Rect2(Vector2(588, 93), Vector2(7, 5)),
+	]:
+		var rubble := ColorRect.new()
+		rubble.position = debris.position
+		rubble.size = debris.size
+		rubble.color = Color("#75644e")
+		rubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map_canvas.add_child(rubble)
+
+
+func _add_prologue_ruins(map_canvas: Control, right_side: bool) -> void:
+	var rubble_color := Color("#302f31")
+	var wall_color := Color("#454348")
+	var lit_window := Color("#a8754f")
+	var wall_points := PackedVector2Array([
+		Vector2(84, 260),
+		Vector2(84, 105),
+		Vector2(111, 105),
+		Vector2(111, 72),
+		Vector2(140, 72),
+		Vector2(140, 91),
+		Vector2(166, 91),
+		Vector2(166, 54),
+		Vector2(209, 54),
+		Vector2(209, 79),
+		Vector2(246, 79),
+		Vector2(246, 119),
+		Vector2(276, 119),
+		Vector2(276, 260),
+	])
+	var windows := [
+		Rect2(Vector2(103, 128), Vector2(12, 18)),
+		Rect2(Vector2(148, 112), Vector2(10, 14)),
+		Rect2(Vector2(180, 77), Vector2(12, 17)),
+		Rect2(Vector2(225, 146), Vector2(14, 18)),
+		Rect2(Vector2(120, 194), Vector2(13, 16)),
+		Rect2(Vector2(196, 209), Vector2(12, 15)),
+	]
+	if right_side:
+		for index in range(wall_points.size()):
+			wall_points[index].x = 1116.0 - wall_points[index].x
+		for index in range(windows.size()):
+			var window: Rect2 = windows[index]
+			window.position.x = 1116.0 - window.position.x - window.size.x
+			windows[index] = window
+	wall_points.reverse()
+	var building := Polygon2D.new()
+	building.polygon = wall_points
+	building.color = rubble_color
+	map_canvas.add_child(building)
+
+	var facade := Polygon2D.new()
+	facade.polygon = PackedVector2Array([
+		Vector2(104, 260),
+		Vector2(104, 112),
+		Vector2(165, 99),
+		Vector2(165, 260),
+	])
+	if right_side:
+		for index in range(facade.polygon.size()):
+			facade.polygon[index].x = 1116.0 - facade.polygon[index].x
+		facade.polygon.reverse()
+	facade.color = wall_color
+	map_canvas.add_child(facade)
+
+	for window_rect in windows:
+		var window_light := ColorRect.new()
+		window_light.position = window_rect.position
+		window_light.size = window_rect.size
+		window_light.color = lit_window
+		window_light.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map_canvas.add_child(window_light)
+
+	for crack_points in [
+		PackedVector2Array([Vector2(217, 96), Vector2(208, 127), Vector2(220, 146), Vector2(213, 176)]),
+		PackedVector2Array([Vector2(91, 174), Vector2(111, 185), Vector2(103, 212)]),
+	]:
+		if right_side:
+			for index in range(crack_points.size()):
+				crack_points[index].x = 1116.0 - crack_points[index].x
+			crack_points.reverse()
+		var wall_crack := Line2D.new()
+		wall_crack.points = crack_points
+		wall_crack.width = 3.0
+		wall_crack.default_color = Color("#171d22")
+		map_canvas.add_child(wall_crack)
+
+
+func _add_map_connection(map_canvas: Control, start: Vector2, end: Vector2) -> void:
+	var connection := Line2D.new()
+	connection.points = PackedVector2Array([start, end])
+	connection.width = 3.0
+	connection.default_color = Color("#536471")
+	connection.antialiased = true
+	map_canvas.add_child(connection)
+
+
+func _set_map_scroll_position(viewport: ScrollContainer, target_y: float) -> void:
+	if not is_instance_valid(viewport):
+		return
+	var max_scroll := maxf(0.0, viewport.get_child(0).size.y - viewport.size.y)
+	viewport.scroll_vertical = roundi(clampf(target_y - viewport.size.y / 2.0, 0.0, max_scroll))
 
 
 func _node_color(node_type: String) -> Color:
@@ -974,16 +2196,23 @@ func _draw_battle_ui() -> void:
 	_add_progress_bar(Vector2(40, 331), Vector2(188, 12), float(player["hp"]) / float(player["max_hp"]), RED)
 	_add_label("BLOCK  %d" % player["block"], Vector2(40, 352), Vector2(90, 20), 13, CYAN)
 	_add_label("FOCUS  %d / %d" % [player["focus"], player["focus_cap"]], Vector2(133, 352), Vector2(105, 20), 13, GOLD)
-	var status := "CLEAR"
-	if int(player["marked_turns"]) > 0:
-		status = "GOSPEL MARK"
-	elif int(player["weak_turns"]) > 0:
-		status = "FRACTURED"
-	_add_label("STATUS  " + status, Vector2(40, 378), Vector2(190, 18), 11, MUTED)
-	_add_label("CORRUPTION  %d" % player["corruption"], Vector2(40, 399), Vector2(190, 16), 10, MUTED)
+	_draw_player_debuffs()
+	if int(player.get("corruption", 0)) > 0:
+		_add_label("CORRUPTION  %d" % player["corruption"], Vector2(40, 410), Vector2(190, 12), 10, MUTED)
 
 	var encounter_title := String(current_node.get("title", "Floor 1 Encounter"))
-	_add_label("%s  /  TURN %02d" % [encounter_title.to_upper(), turn_number], Vector2(282, 111), Vector2(940, 24), 14, GOLD)
+	var ally_text := "  ·  DRONE ALLY %dT" % drone_turns if drone_turns > 0 else ""
+	_add_label("%s  /  TURN %02d%s" % [encounter_title.to_upper(), turn_number, ally_text], Vector2(282, 111), Vector2(940, 24), 14, GOLD)
+	if prologue_active:
+		var lesson_text := "Watch the intent resolve. Focus refreshes at your turn start; defeat the drone to continue."
+		match prologue_stage:
+			"punch":
+				lesson_text = "Use Punch to attack and spend 1 Focus."
+			"block":
+				lesson_text = "Now use Block to gain defense against the forecast attack."
+			"turn":
+				lesson_text = "Enemy intent is forecast above. End Turn to let it act."
+		_add_label(lesson_text, Vector2(282, 78), Vector2(940, 25), 13, CYAN)
 	var count := enemies.size()
 	var card_width := minf(278.0, 930.0 / maxf(1.0, float(count)))
 	var gap := 14.0
@@ -1015,48 +2244,161 @@ func _draw_battle_ui() -> void:
 		if int(enemy["hp"]) > 0:
 			intent_label.tooltip_text = _describe_enemy_intent(enemy["intent"])
 			intent_label.mouse_filter = Control.MOUSE_FILTER_PASS
-		var enemy_status := "HACKED %d" % enemy["hacked"] if int(enemy["hacked"]) > 0 else "—"
+		var enemy_status_parts: PackedStringArray = []
+		for status in StatusEffectHandler.describe(enemy):
+			enemy_status_parts.append(String(status["label"]))
+		if int(enemy.get("hacked", 0)) > 0:
+			enemy_status_parts.append("HACKED %d" % int(enemy["hacked"]))
+		if int(enemy.get("marked", 0)) > 0:
+			enemy_status_parts.append("MARKED %d" % int(enemy["marked"]))
+		if int(enemy.get("burn", 0)) > 0:
+			enemy_status_parts.append("BURN %d" % int(enemy["burn"]))
+		var enemy_status := "   ".join(enemy_status_parts) if not enemy_status_parts.is_empty() else "—"
 		if int(enemy["block"]) > 0:
 			enemy_status += "   BLOCK %d" % enemy["block"]
-		_add_label(enemy_status, Vector2(x + 14, 374), Vector2(card_width - 28, 16), 10, CYAN if int(enemy["hacked"]) > 0 else MUTED)
+		var enemy_status_label := _add_label(enemy_status, Vector2(x + 14, 374), Vector2(card_width - 28, 16), 10, CYAN if not enemy_status_parts.is_empty() else MUTED)
+		if not enemy_status_parts.is_empty() or int(enemy["block"]) > 0:
+			enemy_status_label.tooltip_text = _describe_enemy_status(enemy)
+			enemy_status_label.mouse_filter = Control.MOUSE_FILTER_PASS
 
-	_add_panel(Rect2(24, 435, 1232, 259), PANEL, BORDER)
-	_add_label("COMBAT ACTIONS", Vector2(40, 447), Vector2(360, 20), 12, CYAN)
-	_add_label("FOCUS REFRESHES EACH TURN  ·  SELECT AN ENEMY TO TARGET", Vector2(40, 467), Vector2(590, 18), 10, MUTED)
-	_add_button("END TURN", Rect2(649, 446, 153, 38), Callable(self, "_perform_action").bind("end_turn"), GOLD)
-	_draw_action_buttons()
-	_add_panel(Rect2(819, 447, 420, 230), PANEL_ALT, BORDER)
-	_add_label("COMBAT FEED", Vector2(835, 458), Vector2(380, 19), 12, GOLD)
-	_add_label("\n".join(combat_log), Vector2(835, 486), Vector2(386, 179), 11, TEXT)
+	_add_panel(Rect2(24, 435, 1232, COMBAT_ACTION_PANEL_BOTTOM - 435.0), PANEL, BORDER)
+	var target_name := "None"
+	if selected_target >= 0 and selected_target < enemies.size() and int(enemies[selected_target].get("hp", 0)) > 0:
+		target_name = String(enemies[selected_target].get("name", "Enemy"))
+	_add_label("TARGET · %s" % target_name, Vector2(40, COMBAT_TOP_ROW_Y + 1.0), Vector2(420, 22), 12, CYAN)
+	_add_button("END TURN", Rect2(649, COMBAT_TOP_ROW_Y, 153, COMBAT_TOP_ROW_HEIGHT), Callable(self, "_perform_action").bind("end_turn"), GOLD)
+	_add_button("HIDE LOG" if combat_feed_expanded else "SHOW LOG", Rect2(1087, COMBAT_TOP_ROW_Y, 145, COMBAT_TOP_ROW_HEIGHT), Callable(self, "_set_combat_feed_expanded").bind(not combat_feed_expanded), MUTED)
+	_draw_action_buttons(_combat_action_area_width())
+	if combat_feed_expanded:
+		_add_panel(Rect2(819, 494, 420, 183), PANEL_ALT, BORDER)
+		_add_label("COMBAT LOG", Vector2(835, 501), Vector2(380, 20), 12, GOLD)
+		_add_label("\n".join(combat_log), Vector2(835, 525), Vector2(386, 143), 11, TEXT)
+	elif not combat_log.is_empty():
+		var latest_log := _add_label("RECENT · " + combat_log.back(), Vector2(835, COMBAT_TOP_ROW_Y + 5.0), Vector2(240, 32), 10, MUTED)
+		latest_log.tooltip_text = combat_log.back()
+		latest_log.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
-func _draw_action_buttons() -> void:
+func _active_player_debuffs() -> Array[Dictionary]:
+	var debuffs: Array[Dictionary] = []
+	var damage_buff_turns := int(player.get("damage_buff_turns", 0))
+	if damage_buff_turns > 0:
+		debuffs.append({
+			"label": "DAMAGE +%d%% · %dT" % [int(player.get("damage_buff", 0)), damage_buff_turns],
+			"description": "Damage buff: your outgoing damage is increased by %d%% for %d more turn(s)." % [
+				int(player.get("damage_buff", 0)),
+				damage_buff_turns,
+			],
+			"kind": "buff",
+		})
+	var weak_turns := int(player.get("weak_turns", 0))
+	if weak_turns > 0 and not StatusEffectHandler.has_status(player, "fractured"):
+		debuffs.append({
+			"label": "FRACTURED · %dT" % weak_turns,
+			"description": "Fractured: your attacks deal 5%% less damage (minimum 1) for %d more turn(s)." % weak_turns,
+			"kind": "mark",
+		})
+	var marked_turns := int(player.get("marked_turns", 0))
+	if marked_turns > 0 and not StatusEffectHandler.has_status(player, "gospel_marked"):
+		debuffs.append({
+			"label": "MARKED · %dT" % marked_turns,
+			"description": "Gospel Mark: you take 30%% more incoming damage and deal 25%% more attack damage for %d more turn(s)." % marked_turns,
+			"kind": "mark",
+		})
+	var viral_percent := float(player.get("viral_percent", 0.0))
+	if viral_percent > 0.0 and not StatusEffectHandler.has_status(player, "viral_bloom"):
+		var damage := maxi(1, roundi(float(player.get("max_hp", 1)) * viral_percent))
+		debuffs.append({
+			"label": "VIRAL · %d%%" % roundi(viral_percent * 100.0),
+			"description": "Viral Bloom: lose %d HP at the start of each turn, ignoring Block. It persists until removed." % damage,
+			"kind": "damage",
+		})
+	var turn_end_damage := int(player.get("turn_end_damage", 0))
+	if turn_end_damage > 0:
+		debuffs.append({
+			"label": "END COST · %d" % turn_end_damage,
+			"description": "End-of-turn damage: lose %d HP at the end of your turn, ignoring Block." % turn_end_damage,
+			"kind": "damage",
+		})
+	debuffs.append_array(StatusEffectHandler.describe(player))
+	return debuffs
+
+
+func _describe_enemy_status(enemy: Dictionary) -> String:
+	var descriptions: PackedStringArray = []
+	for status in StatusEffectHandler.describe(enemy):
+		descriptions.append(String(status["description"]))
+	var hacked := int(enemy.get("hacked", 0))
+	if hacked > 0:
+		descriptions.append("Hacked (%d): abilities with Hacked-target bonuses can gain their extra effects." % hacked)
+	var marked := int(enemy.get("marked", 0))
+	if marked > 0:
+		descriptions.append("Marked (%d): attacks against this enemy deal 25%% more damage." % marked)
+	var burn := int(enemy.get("burn", 0))
+	if burn > 0:
+		descriptions.append("Burn (%d): at the end of each player turn, this enemy loses %d HP; the effect then decreases by 1." % [burn, burn])
+	var block := int(enemy.get("block", 0))
+	if block > 0:
+		descriptions.append("Block (%d): absorbs incoming damage before HP." % block)
+	return "\n".join(descriptions)
+
+
+func _draw_player_debuffs() -> void:
+	var flow := HFlowContainer.new()
+	flow.position = Vector2(40, 378)
+	flow.size = Vector2(198, 29)
+	flow.add_theme_constant_override("h_separation", 4)
+	flow.add_theme_constant_override("v_separation", 1)
+	add_child(flow)
+	var debuffs := _active_player_debuffs()
+	if debuffs.is_empty():
+		var clear_label := Label.new()
+		clear_label.text = "STATUS · CLEAR"
+		clear_label.custom_minimum_size = Vector2(186, 18)
+		clear_label.add_theme_font_size_override("font_size", 10)
+		clear_label.add_theme_color_override("font_color", MUTED)
+		flow.add_child(clear_label)
+		return
+	for debuff in debuffs:
+		var label := Label.new()
+		label.text = String(debuff["label"])
+		label.custom_minimum_size = Vector2(92, 18)
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+		label.tooltip_text = String(debuff["description"])
+		label.add_theme_font_size_override("font_size", 9)
+		label.add_theme_color_override("font_color", GREEN if String(debuff.get("kind", "mark")) == "buff" else RED)
+		flow.add_child(label)
+
+
+func _draw_action_buttons(available_width: float = 762.0) -> void:
 	var categories := ["Abilities", "Consumables", "Hacks", "Overdrive / Herculean"]
+	var category_width := available_width / float(categories.size())
 	for index in range(categories.size()):
-		var x := 40.0 + float(index) * 188.0
+		var x := 40.0 + float(index) * category_width
 		var category: String = categories[index]
-		_add_button(category, Rect2(x, 476, 178, 34), Callable(self, "_set_battle_menu").bind(category), GOLD if category == battle_menu else CYAN)
+		_add_button(category, Rect2(x, COMBAT_CATEGORY_Y, category_width - 8.0, COMBAT_CATEGORY_HEIGHT), Callable(self, "_set_battle_menu").bind(category), GOLD if category == battle_menu else CYAN)
 
 	var actions: Array[Dictionary] = _actions_for_battle_menu()
 	if actions.is_empty():
-		_add_label("No %s available." % battle_menu.to_lower(), Vector2(43, 545), Vector2(720, 30), 13, MUTED)
+		_add_label("No %s available." % battle_menu.to_lower(), Vector2(43, COMBAT_ACTIONS_Y + 27.0), Vector2(available_width - 12.0, 30), 13, MUTED)
 		return
 
 	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(40, 518)
-	scroll.size = Vector2(762, 162)
+	scroll.position = Vector2(40, COMBAT_ACTIONS_Y)
+	scroll.size = Vector2(available_width, COMBAT_ACTIONS_HEIGHT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 3 if available_width <= 800.0 else 4
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 6)
-	grid.custom_minimum_size = Vector2(744, 0)
+	grid.custom_minimum_size = Vector2(available_width - 8.0, 0)
 	scroll.add_child(grid)
+	var button_width := (available_width - 8.0 - float(grid.columns - 1) * 8.0) / float(grid.columns)
 	for action in actions:
 		var button := Button.new()
 		button.text = String(action["title"])
-		button.custom_minimum_size = Vector2(242, 43)
+		button.custom_minimum_size = Vector2(button_width, 43)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.disabled = not bool(action["enabled"])
 		button.focus_mode = Control.FOCUS_NONE
@@ -1065,6 +2407,23 @@ func _draw_action_buttons() -> void:
 		button.tooltip_text = String(action.get("description", ""))
 		button.pressed.connect(Callable(self, "_perform_action").bind(String(action["key"])))
 		grid.add_child(button)
+
+
+func _set_combat_feed_expanded(expanded: bool) -> void:
+	combat_feed_expanded = expanded
+	_refresh_ui()
+
+
+func _combat_action_area_width() -> float:
+	return 762.0 if combat_feed_expanded else 1172.0
+
+
+func _combat_menu_rows_are_separated() -> bool:
+	return (
+		COMBAT_CATEGORY_Y >= COMBAT_TOP_ROW_Y + COMBAT_TOP_ROW_HEIGHT
+		and COMBAT_ACTIONS_Y >= COMBAT_CATEGORY_Y + COMBAT_CATEGORY_HEIGHT
+		and COMBAT_ACTIONS_Y + COMBAT_ACTIONS_HEIGHT <= COMBAT_ACTION_PANEL_BOTTOM
+	)
 
 
 func _set_battle_menu(category: String) -> void:
@@ -1080,7 +2439,7 @@ func _actions_for_battle_menu() -> Array[Dictionary]:
 			actions.append({
 				"key": "item:%d" % index,
 				"title": "%s  ·  FREE" % item["name"],
-				"description": String(item.get("description", "A limited-use combat item.")),
+				"description": _consumable_tooltip(item),
 				"enabled": not item_used_this_turn,
 			})
 		if consumable_inventory.is_empty():
@@ -1102,15 +2461,23 @@ func _actions_for_battle_menu() -> Array[Dictionary]:
 		if augment.is_empty():
 			continue
 		var abilities: Array = augment.get("abilities", [])
+		var available_indices := _augment_ability_indices(augment)
 		for index in range(abilities.size()):
+			if not available_indices.has(index):
+				continue
 			var ability: Dictionary = abilities[index]
 			var category := _ability_menu_category(ability)
 			if category != battle_menu:
 				continue
+			if EXTRA_SLOT_NAMES.has(slot) and not bool(ability.get("overdrive", false)):
+				continue
 			var key := "augment:%s:%d" % [slot, index]
 			var cooldown := int(cooldowns.get("%s:%d" % [slot, index], 0))
-			var affordable := int(player["focus"]) >= int(ability["cost"])
-			var title := "%s  ·  %d F / CD%d" % [ability["name"], ability["cost"], ability["cooldown"]]
+			var cost := int(ability["cost"])
+			if category == "Hacks":
+				cost = maxi(0, cost - EchoHandler.hack_cost_reduction(self, true))
+			var affordable := int(player["focus"]) >= cost
+			var title := "%s  ·  %d F / CD%d" % [ability["name"], cost, ability["cooldown"]]
 			if cooldown > 0:
 				title += "  (%d)" % cooldown
 			actions.append({
@@ -1121,11 +2488,12 @@ func _actions_for_battle_menu() -> Array[Dictionary]:
 			})
 	if battle_menu == "Hacks":
 		var hack: Dictionary = FloorData.base_actions()["hack"]
+		var hack_cost := maxi(0, int(hack["cost"]) - EchoHandler.hack_cost_reduction(self, true))
 		actions.push_front({
 			"key": "hack",
-			"title": "%s  ·  %d F" % [hack["name"], hack["cost"]],
+			"title": "%s  ·  %d F" % [hack["name"], hack_cost],
 			"description": _describe_action_container(hack),
-			"enabled": int(player["focus"]) >= int(hack["cost"]),
+			"enabled": int(player["focus"]) >= hack_cost,
 		})
 	return actions
 
@@ -1139,12 +2507,49 @@ func _describe_ability(ability: Dictionary) -> String:
 		])
 	if bool(ability.get("overdrive", false)):
 		lines.append("Overdrive: %d%% softcap required (%d%% equipped)." % [60, _equipped_softcap()])
+		lines.append("+%d%% Overdrive damage · %d%% misfire chance." % [
+			_overdrive_damage_bonus_percent(),
+			_overdrive_misfire_chance(),
+		])
 	if ability.has("description"):
 		lines.append(String(ability["description"]))
 	var effect_text := _describe_effects(ability.get("effects", []))
 	if not effect_text.is_empty():
 		lines.append(effect_text)
 	return "\n".join(lines)
+
+
+func _augment_ability_indices(augment: Dictionary) -> Array[int]:
+	var abilities: Array = augment.get("abilities", [])
+	var indices: Array[int] = []
+	if not rarity_ability_count_prototype:
+		for index in range(abilities.size()):
+			indices.append(index)
+		return indices
+
+	var rarity := String(augment.get("rarity", ""))
+	if not RARITY_ABILITY_COUNT_CAPS.has(rarity):
+		for index in range(abilities.size()):
+			indices.append(index)
+		return indices
+
+	var special_indices: Array[int] = []
+	var regular_indices: Array[int] = []
+	for index in range(abilities.size()):
+		var ability: Dictionary = abilities[index]
+		if bool(ability.get("herculean", false)) or bool(ability.get("overdrive", false)):
+			special_indices.append(index)
+		else:
+			regular_indices.append(index)
+	for index in range(mini(int(RARITY_ABILITY_COUNT_CAPS[rarity]), regular_indices.size())):
+		indices.append(regular_indices[index])
+	indices.append_array(special_indices)
+	indices.sort()
+	return indices
+
+
+func _augment_ability_is_available(augment: Dictionary, ability_index: int) -> bool:
+	return _augment_ability_indices(augment).has(ability_index)
 
 
 func _describe_action_container(action: Dictionary) -> String:
@@ -1164,24 +2569,47 @@ func _describe_effects(effects: Array) -> String:
 			continue
 		var kind := String(effect.get("type", ""))
 		var amount := int(effect.get("amount", 0))
+		var condition: Dictionary = effect.get("condition", {})
+		var conditional_suffix := " " + _describe_effect_condition(condition) if not condition.is_empty() else ""
 		match kind:
 			"damage":
 				var target_text := "all living enemies" if String(effect.get("target", "selected")) == "all" else "the selected enemy"
 				var line := "Deal %d damage to %s." % [amount, target_text]
+				var damage_type := String(effect.get("damage_type", ""))
+				if not damage_type.is_empty():
+					line += " Damage type: %s." % damage_type.capitalize()
+				var pierce := int(effect.get("block_pierce_percent", 0))
+				if pierce > 0:
+					line += " Ignores %d%% of target Block." % pierce
 				var status_bonus: Dictionary = effect.get("bonus_if_target_status", {})
 				if not status_bonus.is_empty():
 					line += " Deal %d bonus damage to targets with %s." % [
 						int(status_bonus.get("amount", 0)),
-						String(status_bonus.get("status", "a status")).capitalize(),
+						StatusEffectHandler.label(String(status_bonus.get("status", "a status"))),
 					]
 				var multiplier: Dictionary = effect.get("multiplier_if", {})
 				if not multiplier.is_empty():
-					var condition: Dictionary = multiplier.get("condition", {})
-					if condition.has("target_status"):
-						line += " Damage is multiplied by %d against %s targets." % [int(multiplier.get("multiplier", 1)), String(condition["target_status"]).capitalize()]
-				descriptions.append(line)
+					line += " %d× damage when %s." % [
+						int(multiplier.get("multiplier", 1)),
+						_describe_effect_condition(multiplier.get("condition", {})).trim_suffix("."),
+					]
+				descriptions.append(line + conditional_suffix)
 			"block":
-				descriptions.append("Gain %d Block." % amount)
+				var total := amount
+				var block_line := "Gain %d Block." % total
+				var high_hp_bonus := int(effect.get("bonus_if_high_hp", 0))
+				if high_hp_bonus > 0:
+					block_line += " Gain %d bonus Block at 75%% HP or higher." % high_hp_bonus
+				var hacked_bonus := int(effect.get("bonus_if_hacked", 0))
+				if hacked_bonus > 0:
+					block_line += " Gain %d bonus Block if any enemy is Hacked." % hacked_bonus
+				var stored_bonus := int(effect.get("bonus_if_already_blocked", 0))
+				if stored_bonus > 0:
+					block_line += " Gain %d bonus Block if you already have Block." % stored_bonus
+				var chrome_bonus := int(effect.get("block_per_chrome_augment", 0))
+				if chrome_bonus > 0:
+					block_line += " Gain %d Block per equipped Chrome augment." % chrome_bonus
+				descriptions.append(block_line + conditional_suffix)
 			"heal":
 				var mode := String(effect.get("mode", "flat"))
 				var heal_text := "%d HP" % amount
@@ -1189,45 +2617,145 @@ func _describe_effects(effects: Array) -> String:
 					heal_text = "%d%% of Max HP" % amount
 				elif mode == "missing_hp_percent":
 					heal_text = "%d%% of missing HP" % amount
-				var heal_line := "Heal %s." % heal_text
-				var condition: Dictionary = effect.get("condition", {})
-				if condition.has("target_hp_below"):
-					heal_line += " Only if the target is below %d%% HP before the ability." % int(condition["target_hp_below"])
-				descriptions.append(heal_line)
+				descriptions.append("Heal %s.%s" % [heal_text, conditional_suffix])
 			"heal_target":
-				descriptions.append("Restore up to %d HP to a living target; cannot revive defeated enemies." % amount)
+				descriptions.append("Restore up to %d HP to a living target; cannot revive defeated enemies.%s" % [amount, conditional_suffix])
 			"apply_status":
 				var operation := String(effect.get("operation", "apply"))
 				if operation == "remove_random_debuff":
 					descriptions.append("Remove one random debuff.")
+				elif operation == "remove_all_debuffs":
+					descriptions.append("Remove all debuffs.")
+				elif operation == "random_debuff":
+					descriptions.append("Apply a random debuff.")
 				elif effect.has("status"):
-					descriptions.append("Apply %s for %d turn(s)." % [String(effect["status"]).capitalize(), int(effect.get("duration", 0))])
+					var status_text := "Apply %s" % StatusEffectHandler.label(String(effect["status"]))
+					var stacks := int(effect.get("stacks", 1))
+					if stacks > 1:
+						status_text += " (%d stacks)" % stacks
+					status_text += " for %d turn(s)." % int(effect.get("duration", 0))
+					var target_mode := String(effect.get("target", "selected"))
+					if target_mode == "all":
+						status_text += " Targets all living enemies."
+					elif target_mode == "random_enemy":
+						status_text += " Targets a random living enemy."
+					elif target_mode == "player" or target_mode == "self":
+						status_text += " Targets you."
+					if bool(effect.get("chrome_only", false)):
+						status_text += " Only affects Chrome enemies."
+					var resist_chance := int(effect.get("resist_chance", 0))
+					if resist_chance > 0:
+						status_text += " Each target has a %d%% chance to resist." % resist_chance
+					descriptions.append(status_text + conditional_suffix)
 			"self_damage":
-				descriptions.append("Lose %d HP." % amount)
+				descriptions.append("Lose %d HP.%s" % [amount, conditional_suffix])
 			"focus":
 				var duration := int(effect.get("duration", 0))
 				var focus_line := "Gain %d Focus%s." % [amount, " next turn" if String(effect.get("timing", "immediate")) == "next_turn" else ""]
-				if duration > 1:
+				if duration > 1 and String(effect.get("timing", "immediate")) == "immediate":
 					focus_line = "Gain %d Focus now and next turn." % amount
-				var condition: Dictionary = effect.get("condition", {})
-				if condition.has("actor_hp_below"):
-					focus_line += " Only while below %d%% HP." % int(condition["actor_hp_below"])
-				descriptions.append(focus_line)
+				descriptions.append(focus_line + conditional_suffix)
 			"damage_buff":
-				descriptions.append("Gain +%d%% damage for %d turn(s)." % [amount, int(effect.get("duration", 1))])
+				descriptions.append("Gain +%d%% damage for %d turn(s).%s" % [amount, int(effect.get("duration", 1)), conditional_suffix])
+			"damage_bonus_percent":
+				descriptions.append("Deal +%d%% damage.%s" % [amount, conditional_suffix])
 			"corruption":
-				descriptions.append("Gain %d Corruption." % amount)
+				descriptions.append("Gain %d Corruption.%s" % [amount, conditional_suffix])
 			"turn_end_damage":
-				descriptions.append("Take %d damage at end of turn." % amount)
+				descriptions.append("Take %d damage at end of turn, ignoring Block.%s" % [amount, conditional_suffix])
 			"reduce_all_cooldowns":
-				descriptions.append("Reduce all active cooldowns by %d." % amount)
+				descriptions.append("Reduce all active ability cooldowns by %d turn(s).%s" % [amount, conditional_suffix])
 			"reset_all_cooldowns":
-				descriptions.append("Reset all active cooldowns.")
+				descriptions.append("Reset all active ability cooldowns.%s" % conditional_suffix)
 			"deploy_drone":
-				descriptions.append("Deploy a %d-damage drone for %d turns." % [int(effect.get("damage", 8)), int(effect.get("duration", 3))])
+				descriptions.append("Deploy an allied drone that deals %d damage at the end of each turn for %d turns.%s" % [int(effect.get("damage", 8)), int(effect.get("duration", 3)), conditional_suffix])
 			"refresh_used_consumables":
-				descriptions.append("Refresh consumables already used this combat.")
+				descriptions.append("Return consumables used this combat to your inventory; can only be done once per combat.%s" % conditional_suffix)
+			"nanites":
+				descriptions.append("Gain %d Nanites.%s" % [amount, conditional_suffix])
+			"heal_max_hp_percent":
+				descriptions.append("Heal %d%% of Max HP.%s" % [amount, conditional_suffix])
+			"heal_missing_hp_percent":
+				descriptions.append("Heal %d%% of missing HP.%s" % [amount, conditional_suffix])
+			"max_hp":
+				descriptions.append("Increase Max HP by %d.%s" % [amount, conditional_suffix])
+			"temporary_hp_percent":
+				descriptions.append("Convert %d%% of overhealing into temporary HP.%s" % [amount, conditional_suffix])
+			"damage_all":
+				descriptions.append("Deal %d damage to all living enemies.%s" % [amount, conditional_suffix])
+			"hack_enemy":
+				descriptions.append("Apply Hacked to the triggering enemy for %d turn(s).%s" % [int(effect.get("duration", 1)), conditional_suffix])
+			"cost_reduction":
+				descriptions.append("Reduce the triggering Hack's Focus cost by %d.%s" % [amount, conditional_suffix])
+			"duration":
+				descriptions.append("Increase the triggering status duration by %d turn(s).%s" % [amount, conditional_suffix])
+			"repeat_overdrive":
+				descriptions.append("Repeat the triggering Overdrive %d time(s).%s" % [amount, conditional_suffix])
+			"damage_or_heal":
+				descriptions.append("On the configured trigger, deal %d bonus damage or heal %d HP." % [int(effect.get("damage", 0)), int(effect.get("heal", 0))])
+			_:
+				push_warning("No effect description is registered for effect type '%s'." % kind)
+				descriptions.append("Effect '%s' (full details unavailable)." % kind)
 	return "\n".join(descriptions)
+
+
+func _describe_effect_condition(condition: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	if condition.has("actor_hp_below"):
+		parts.append("you are below %d%% HP" % int(condition["actor_hp_below"]))
+	if condition.has("actor_hp_at_least"):
+		parts.append("you are at or above %d%% HP" % int(condition["actor_hp_at_least"]))
+	if condition.has("target_hp_below"):
+		parts.append("the target is below %d%% HP%s" % [
+			int(condition["target_hp_below"]),
+			" before the action" if bool(condition.get("before_action", false)) else "",
+		])
+	if condition.has("target_status"):
+		parts.append("the target has %s" % StatusEffectHandler.label(String(condition["target_status"])))
+	if condition.has("target_status_absent"):
+		parts.append("the target does not have %s" % StatusEffectHandler.label(String(condition["target_status_absent"])))
+	if condition.has("enemy_count_equals"):
+		parts.append("exactly %d enemies are alive" % int(condition["enemy_count_equals"]))
+	if condition.has("enemy_count_at_least"):
+		parts.append("at least %d enemies are alive" % int(condition["enemy_count_at_least"]))
+	if condition.has("target_chrome"):
+		parts.append("the target is Chrome")
+	if parts.is_empty():
+		return ""
+	return "Only when " + " and ".join(parts) + "."
+
+
+func _consumable_tooltip(item: Dictionary) -> String:
+	var lines: PackedStringArray = [
+		"%s · %s" % [String(item.get("name", "Consumable")), String(item.get("rarity", "Common"))],
+		String(item.get("description", "No description.")),
+		"Usable once per turn at no Focus cost.",
+	]
+	var effect_text := _describe_effects(item.get("effects", []))
+	if not effect_text.is_empty():
+		lines.append(effect_text)
+	return "\n".join(lines)
+
+
+func _passive_tooltip(passive: Dictionary) -> String:
+	var trigger := String(passive.get("trigger", "unknown")).replace("_", " ")
+	var lines: PackedStringArray = ["Trigger: %s." % trigger.capitalize()]
+	var effect_text := _describe_effects(passive.get("effects", []))
+	if not effect_text.is_empty():
+		lines.append(effect_text)
+	return "\n".join(lines)
+
+
+func _echo_tooltip(echo: Dictionary) -> String:
+	var lines: PackedStringArray = [
+		"%s · %s" % [String(echo.get("name", "Echo")), String(echo.get("rarity", "Common"))],
+		String(echo.get("description", "No description.")),
+		"Trigger: %s." % String(echo.get("trigger", "unknown")).replace("_", " "),
+	]
+	var effect_text := _describe_effects(echo.get("effects", []))
+	if not effect_text.is_empty():
+		lines.append("Effect data: " + effect_text)
+	return "\n".join(lines)
 
 
 func _describe_enemy_intent(intent: Dictionary) -> String:
@@ -1295,9 +2823,14 @@ func _draw_reward_ui() -> void:
 		_add_label(subtitle, Vector2(x + 16, 339), Vector2(323, 25), 11, GOLD)
 		_add_label(String(augment.get("extra", "Equips to the " + String(augment["slot"]) + " slot.")), Vector2(x + 16, 371), Vector2(323, 68), 11, MUTED)
 		var abilities: Array = augment.get("abilities", [])
+		var available_indices := _augment_ability_indices(augment)
 		var ability_summary := ""
-		for ability_index in range(mini(abilities.size(), 2)):
-			ability_summary += "%s%s" % ["\n" if ability_index > 0 else "", abilities[ability_index]["name"]]
+		var shown_ability_count := 0
+		for ability_index in available_indices:
+			if shown_ability_count >= 2:
+				break
+			ability_summary += "%s%s" % ["\n" if not ability_summary.is_empty() else "", abilities[ability_index]["name"]]
+			shown_ability_count += 1
 		var ability_label := _add_label(ability_summary, Vector2(x + 16, 440), Vector2(323, 38), 11, CYAN)
 		ability_label.tooltip_text = _augment_tooltip(augment)
 		ability_label.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1307,17 +2840,68 @@ func _draw_reward_ui() -> void:
 	var consumable_text := "CONSUMABLE DROP  ·  %s" % consumable.get("name", "None this time")
 	_add_label(consumable_text, Vector2(79, 541), Vector2(650, 22), 12, CYAN if not consumable.is_empty() else MUTED)
 	if not consumable.is_empty():
-		_add_label(String(consumable.get("description", "")), Vector2(79, 559), Vector2(650, 18), 10, MUTED)
-	_add_label("Run Nanites: %d  ·  Run points: %d  ·  Metal Level %d" % [int(player.get("nanites", 0)), run_points, metal_level], Vector2(80, 576), Vector2(720, 23), 12, MUTED)
-	_add_button("CLAIM REWARD CONTAINER", Rect2(854, 566, 310, 48), Callable(self, "_claim_rewards"), GREEN, selected_reward_augment < 0)
+		var consumable_description := _add_label(String(consumable.get("description", "")), Vector2(79, 559), Vector2(650, 18), 10, MUTED)
+		consumable_description.tooltip_text = _consumable_tooltip(consumable)
+		consumable_description.mouse_filter = Control.MOUSE_FILTER_PASS
+	var echoes: Array = reward_container.get("echoes", [])
+	var echo_text := "ECHO DROP  ·  " + ", ".join(_echo_names(echoes)) if not echoes.is_empty() else "ECHO DROP  ·  None this time"
+	var echo_label := _add_label(echo_text, Vector2(79, 581), Vector2(650, 22), 11, CYAN if not echoes.is_empty() else MUTED)
+	if not echoes.is_empty():
+		var echo_descriptions: PackedStringArray = []
+		for echo in echoes:
+			echo_descriptions.append(_echo_tooltip(echo))
+		echo_label.tooltip_text = "\n\n".join(echo_descriptions)
+		echo_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_add_label("Run Nanites: %d  ·  Run points: %d  ·  Metal Level %d" % [int(player.get("nanites", 0)), run_points, metal_level], Vector2(80, 612), Vector2(720, 23), 12, MUTED)
+	_add_button("CLAIM REWARD CONTAINER", Rect2(854, 599, 310, 48), Callable(self, "_claim_rewards"), GREEN, selected_reward_augment < 0)
+
+
+func _draw_reward_equip_ui() -> void:
+	_add_panel(Rect2(42, 137, 1196, 510), PANEL, BORDER)
+	_add_label("NEW AUGMENT ACQUIRED", Vector2(78, 165), Vector2(600, 36), 25, GREEN)
+	_add_label(String(pending_reward_augment.get("name", "Augment")), Vector2(80, 225), Vector2(560, 35), 20, TEXT)
+	_add_label(
+		"%s  ·  %s  ·  %s" % [
+			String(pending_reward_augment.get("slot", "Unknown slot")),
+			String(pending_reward_augment.get("rarity", "Common")),
+			String(pending_reward_augment.get("brand", pending_reward_augment.get("archetype", "Augment"))),
+		],
+		Vector2(80, 266),
+		Vector2(560, 24),
+		13,
+		GOLD
+	)
+	var augment_summary := _add_label(String(pending_reward_augment.get("extra", "Choose whether to equip this augment now.")), Vector2(80, 306), Vector2(560, 66), 13, MUTED)
+	augment_summary.tooltip_text = _augment_tooltip(pending_reward_augment)
+	augment_summary.mouse_filter = Control.MOUSE_FILTER_PASS
+	_add_label("Equip it in an empty compatible slot now, or keep it unequipped in your inventory.", Vector2(80, 387), Vector2(720, 24), 13, CYAN)
+	var compatible_slots := _empty_compatible_slots(pending_reward_augment)
+	for slot_index in range(compatible_slots.size()):
+		var slot: String = compatible_slots[slot_index]
+		_add_button(
+			"EQUIP IN %s" % slot.to_upper(),
+			Rect2(80.0 + float(slot_index % 4) * 205.0, 430.0 + floorf(float(slot_index) / 4.0) * 48.0, 190, 40),
+			Callable(self, "_resolve_reward_augment_equip").bind(slot),
+			GREEN
+		)
+	_add_button(
+		"KEEP UNEQUIPPED",
+		Rect2(80, 550, 240, 42),
+		Callable(self, "_resolve_reward_augment_equip").bind(""),
+		CYAN
+	)
+	if compatible_slots.is_empty():
+		_add_label("No compatible empty slots. Keep it in inventory; replacement is available at a vendor.", Vector2(80, 438), Vector2(760, 24), 12, GOLD)
 
 
 func _augment_tooltip(augment: Dictionary) -> String:
 	var slot := String(augment.get("slot", "Unknown"))
-	var equipped: Dictionary = loadout.get(slot, {})
-	var replaces := "Empty slot"
-	if not equipped.is_empty():
-		replaces = "Replaces: %s" % String(equipped.get("name", "Unknown augment"))
+	var compatible_equipped: Array[String] = []
+	for equipped_slot in SLOT_NAMES:
+		var equipped: Dictionary = loadout.get(equipped_slot, {})
+		if not equipped.is_empty() and _augment_can_use_slot(augment, equipped_slot):
+			compatible_equipped.append("%s: %s" % [equipped_slot, String(equipped.get("name", "Unknown augment"))])
+	var replaces := "Compatible equipped slots: " + (", ".join(compatible_equipped) if not compatible_equipped.is_empty() else "none")
 	var lines := [
 		"%s · %s · %s" % [
 			String(augment.get("name", "Augment")),
@@ -1328,7 +2912,20 @@ func _augment_tooltip(augment: Dictionary) -> String:
 		"Max HP bonus: %+d." % int(augment.get("max_hp_bonus", 0)),
 		replaces,
 	]
-	for ability in augment.get("abilities", []):
+	var extra := String(augment.get("extra", ""))
+	if not extra.is_empty():
+		lines.append("Augment effect: " + extra)
+	for passive in augment.get("passives", []):
+		lines.append("Passive: " + _passive_tooltip(passive))
+	var abilities: Array = augment.get("abilities", [])
+	var available_indices := _augment_ability_indices(augment)
+	if rarity_ability_count_prototype and available_indices.size() < abilities.size():
+		lines.append("Rarity cap prototype: %d of %d active abilities available; Herculean/Overdrive moves are retained." % [
+			available_indices.size(),
+			abilities.size(),
+		])
+	for ability_index in available_indices:
+		var ability: Dictionary = abilities[ability_index]
 		lines.append("%s: %s" % [String(ability.get("name", "Ability")), _describe_ability(ability)])
 	return "\n".join(lines)
 
@@ -1378,15 +2975,48 @@ func _draw_inventory_ui() -> void:
 		var entries: Array[String] = columns[index]
 		if entries.is_empty():
 			entries.append("None carried.")
-		for entry in entries:
+		for entry_index in range(entries.size()):
+			var entry: String = entries[entry_index]
 			var label := Label.new()
 			label.text = entry
-			label.custom_minimum_size = Vector2(240, 56)
+			label.custom_minimum_size = Vector2(240, 66 if index == 1 else 56)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			label.add_theme_font_size_override("font_size", 11)
 			label.add_theme_color_override("font_color", TEXT)
+			if index == 1 and entry_index < augment_inventory.size():
+				var carried: Dictionary = augment_inventory[entry_index]
+				label.tooltip_text = _augment_tooltip(carried)
+				label.mouse_filter = Control.MOUSE_FILTER_PASS
+			elif index == 0 and entry_index < SLOT_NAMES.size():
+				var equipped: Dictionary = loadout.get(SLOT_NAMES[entry_index], {})
+				if not equipped.is_empty():
+					label.tooltip_text = _augment_tooltip(equipped)
+					label.mouse_filter = Control.MOUSE_FILTER_PASS
+			elif index == 2 and entry_index < consumable_inventory.size():
+				label.tooltip_text = _consumable_tooltip(consumable_inventory[entry_index])
+				label.mouse_filter = Control.MOUSE_FILTER_PASS
+			elif index == 3 and entry_index < echo_inventory.size():
+				label.tooltip_text = _echo_tooltip(echo_inventory[entry_index])
+				label.mouse_filter = Control.MOUSE_FILTER_PASS
 			list.add_child(label)
+			if index == 1 and entry_index < augment_inventory.size():
+				var compatible_slots := _empty_compatible_slots(augment_inventory[entry_index])
+				var equip_row := HBoxContainer.new()
+				equip_row.custom_minimum_size = Vector2(240, 34)
+				list.add_child(equip_row)
+				var selector := OptionButton.new()
+				selector.custom_minimum_size = Vector2(142, 32)
+				selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				for slot in compatible_slots:
+					selector.add_item(slot)
+				equip_row.add_child(selector)
+				var equip_button := Button.new()
+				equip_button.text = "EQUIP"
+				equip_button.custom_minimum_size = Vector2(78, 32)
+				equip_button.disabled = compatible_slots.is_empty()
+				equip_button.pressed.connect(Callable(self, "_equip_inventory_augment").bind(entry_index, selector))
+				equip_row.add_child(equip_button)
 
 
 func _total_max_hp_bonus() -> int:
@@ -1428,9 +3058,20 @@ func _augment_inventory_entries() -> Array[String]:
 	return entries
 
 
+func _empty_compatible_slots(augment: Dictionary) -> Array[String]:
+	var slots: Array[String] = []
+	for slot in SLOT_NAMES:
+		if not loadout.get(slot, {}).is_empty() or not _augment_can_use_slot(augment, slot):
+			continue
+		slots.append(slot)
+	return slots
+
+
 func _ability_names(augment: Dictionary) -> String:
 	var names: PackedStringArray = []
-	for ability in augment.get("abilities", []):
+	var abilities: Array = augment.get("abilities", [])
+	for ability_index in _augment_ability_indices(augment):
+		var ability: Dictionary = abilities[ability_index]
 		names.append(String(ability.get("name", "Ability")))
 	return ", ".join(names)
 
@@ -1458,6 +3099,13 @@ func _echo_inventory_entries() -> Array[String]:
 
 
 func _draw_rest_ui() -> void:
+	if prologue_active and String(current_node.get("id", "")) == "prologue_rest":
+		_add_panel(Rect2(75, 141, 1130, 488), PANEL, BORDER)
+		_add_label("ROADSIDE SHELTER", Vector2(115, 177), Vector2(700, 35), 25, CYAN)
+		_add_label("Catch your breath before the tower. Resting completes this introduction.", Vector2(117, 230), Vector2(950, 54), 17, TEXT)
+		_add_label("Current HP: %d / %d" % [player["hp"], player["max_hp"]], Vector2(117, 312), Vector2(500, 28), 16, GOLD)
+		_add_button("REST  ·  HEAL %d HP" % roundi(float(int(player["max_hp"])) * 0.3), Rect2(117, 405, 396, 52), Callable(self, "_take_rest"), GREEN)
+		return
 	_add_panel(Rect2(75, 141, 1130, 488), PANEL, BORDER)
 	_add_label("REST NODE", Vector2(115, 177), Vector2(500, 35), 25, CYAN)
 	_add_label("Recover or tune, then return to the floor map and choose the next connected node.", Vector2(117, 220), Vector2(920, 25), 15, TEXT)
@@ -1481,21 +3129,155 @@ func _draw_rest_ui() -> void:
 
 
 func _draw_event_ui() -> void:
+	if prologue_active and String(current_node.get("id", "")) == "prologue_encounter":
+		var event_title := String(prologue_road_event.get("title", "RANDOM ROADSIDE ENCOUNTER"))
+		var event_description := String(prologue_road_event.get("description", "A roadside supply cache lies among the ruins."))
+		var search_label := String(prologue_road_event.get("search_label", "SEARCH FOR SUPPLIES"))
+		var heal_amount := int(prologue_road_event.get("heal_amount", 12))
+		_add_panel(Rect2(150, 165, 980, 420), PANEL, BORDER)
+		_add_label("RANDOM ENCOUNTER · " + event_title, Vector2(195, 205), Vector2(850, 44), 24, CYAN)
+		_add_label(event_description, Vector2(198, 270), Vector2(870, 80), 16, TEXT)
+		_add_label("Choose how to handle the find:", Vector2(198, 376), Vector2(500, 25), 14, GOLD)
+		_add_button("%s · HEAL UP TO %d HP" % [search_label, heal_amount], Rect2(198, 421, 410, 56), Callable(self, "_resolve_event_choice").bind("prologue_supplies"), GREEN)
+		_add_button("LEAVE IT · MOVE ON", Rect2(634, 421, 288, 56), Callable(self, "_resolve_event_choice").bind("prologue_continue"), MUTED)
+		return
 	_add_panel(Rect2(150, 165, 980, 420), PANEL, BORDER)
-	_add_label(String(current_node.get("title", "Unknown Encounter")), Vector2(195, 205), Vector2(850, 44), 28, CYAN)
-	_add_label("A corridor splits like a cracked mirror. Static hums behind the walls; something valuable is caught in the fracture.", Vector2(198, 270), Vector2(870, 80), 16, TEXT)
+	var event_title := String(current_node.get("title", "Unknown Encounter"))
+	_add_label(event_title, Vector2(195, 205), Vector2(850, 44), 28, CYAN)
+	var description := "A corridor splits like a cracked mirror. Static hums behind the walls; something valuable is caught in the fracture."
+	if event_title == "Echoing Guest Wing":
+		description = "A body lies beneath flickering guest-room signage. An Echo vibrates in its chrome-studded ribs."
+	_add_label(description, Vector2(198, 270), Vector2(870, 80), 16, TEXT)
 	_add_label("Choose one outcome:", Vector2(198, 376), Vector2(500, 25), 14, GOLD)
-	_add_button("SCAVENGE · RECOVER 12 HP", Rect2(198, 421, 360, 56), Callable(self, "_resolve_event_choice").bind("patch"), GREEN)
-	_add_button("SALVAGE · GAIN 25 NANITES", Rect2(594, 421, 360, 56), Callable(self, "_resolve_event_choice").bind("salvage"), GOLD)
+	if event_title == "Fractured Hallway":
+		_add_button("TOUCH THE RIFT · ECHO (−8 HP)", Rect2(198, 421, 360, 56), Callable(self, "_resolve_event_choice").bind("rift"), RED)
+		_add_button("STUDY SIGNAL · +10 NANITES", Rect2(594, 421, 360, 56), Callable(self, "_resolve_event_choice").bind("study"), GOLD)
+		_add_button("LEAVE", Rect2(990, 421, 130, 56), Callable(self, "_resolve_event_choice").bind("leave"), MUTED)
+	elif event_title == "Echoing Guest Wing":
+		_add_button("INVESTIGATE REMAINS · ECHO", Rect2(198, 421, 400, 56), Callable(self, "_resolve_event_choice").bind("fleshmonger"), CYAN)
+		_add_button("LEAVE", Rect2(634, 421, 288, 56), Callable(self, "_resolve_event_choice").bind("leave"), MUTED)
+	else:
+		_add_button("SCAVENGE · RECOVER 12 HP", Rect2(198, 421, 360, 56), Callable(self, "_resolve_event_choice").bind("patch"), GREEN)
+		_add_button("SALVAGE · GAIN 25 NANITES", Rect2(594, 421, 360, 56), Callable(self, "_resolve_event_choice").bind("salvage"), GOLD)
 
 
 func _draw_shop_ui() -> void:
-	_add_panel(Rect2(150, 165, 980, 420), PANEL, BORDER)
-	_add_label(String(current_node.get("title", "Trader")), Vector2(195, 205), Vector2(850, 44), 28, GREEN)
-	_add_label("A rogue service terminal offers one sealed Nanite Injection Vial.", Vector2(198, 270), Vector2(870, 36), 16, TEXT)
-	_add_label("Your Nanites: %d" % int(player.get("nanites", 0)), Vector2(198, 343), Vector2(500, 25), 15, GOLD)
-	_add_button("BUY NANITE INJECTION VIAL · 40 NANITES", Rect2(198, 400, 440, 56), Callable(self, "_buy_shop_item").bind("Nanite Injection Vial", 40), CYAN, int(player.get("nanites", 0)) < 40)
-	_add_button("LEAVE TRADER", Rect2(666, 400, 288, 56), Callable(self, "_leave_shop"), MUTED)
+	_add_panel(Rect2(42, 116, 1196, 575), PANEL, BORDER)
+	_add_label("CHROME TRADER'S ALCOVE", Vector2(72, 131), Vector2(630, 34), 24, GREEN)
+	_add_label("Your Nanites: %d   ·   Removal/replacement: %d Nanites" % [int(player.get("nanites", 0)), _vendor_removal_cost()], Vector2(710, 137), Vector2(470, 24), 13, GOLD)
+	var tabs := ["Augments", "Echoes", "Consumables", "Loadout"]
+	for index in range(tabs.size()):
+		var tab: String = tabs[index]
+		_add_button(tab.to_upper(), Rect2(72 + index * 190, 179, 176, 38), Callable(self, "_set_shop_tab").bind(tab), GOLD if shop_tab == tab else CYAN)
+	if shop_tab == "Loadout":
+		_draw_vendor_loadout_services()
+	else:
+		_draw_vendor_stock()
+	_add_button("LEAVE TRADER", Rect2(996, 637, 198, 38), Callable(self, "_leave_shop"), MUTED)
+
+
+func _set_shop_tab(tab: String) -> void:
+	if tab not in ["Augments", "Echoes", "Consumables", "Loadout"]:
+		push_error("Unsupported shop tab: %s" % tab)
+		return
+	shop_tab = tab
+	_refresh_ui()
+
+
+func _draw_vendor_stock() -> void:
+	var stock: Array = shop_augment_stock if shop_tab == "Augments" else shop_echo_stock if shop_tab == "Echoes" else shop_consumable_stock
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(72, 232)
+	scroll.size = Vector2(1120, 382)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	var list := VBoxContainer.new()
+	list.custom_minimum_size = Vector2(1090, 0)
+	list.add_theme_constant_override("separation", 10)
+	scroll.add_child(list)
+	if stock.is_empty():
+		_add_label("No stock remains in this section.", Vector2(86, 260), Vector2(720, 30), 14, MUTED)
+		return
+	for index in range(stock.size()):
+		var entry: Dictionary = stock[index]
+		var item: Dictionary = entry["item"]
+		var row := HBoxContainer.new()
+		row.custom_minimum_size = Vector2(1080, 94)
+		row.add_theme_constant_override("separation", 12)
+		list.add_child(row)
+		var info := Label.new()
+		info.text = "%s  ·  %s\n%s" % [
+			String(item.get("name", "Item")),
+			String(item.get("rarity", "Common")),
+			String(item.get("description", item.get("extra", "Augment with combat effects."))),
+		]
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.custom_minimum_size = Vector2(850, 78)
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_theme_font_size_override("font_size", 12)
+		info.add_theme_color_override("font_color", TEXT)
+		match shop_tab:
+			"Augments":
+				info.tooltip_text = _augment_tooltip(item)
+			"Echoes":
+				info.tooltip_text = _echo_tooltip(item)
+			"Consumables":
+				info.tooltip_text = _consumable_tooltip(item)
+		info.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(info)
+		var buy := Button.new()
+		buy.text = "BUY · %d N" % int(entry["price"])
+		buy.custom_minimum_size = Vector2(175, 42)
+		buy.disabled = int(player.get("nanites", 0)) < int(entry["price"])
+		buy.pressed.connect(Callable(self, "_purchase_shop_stock").bind(shop_tab, index))
+		row.add_child(buy)
+
+
+func _draw_vendor_loadout_services() -> void:
+	_add_label("Replacement/removal fee: %d Nanites (increases by 25 after each service this run)." % _vendor_removal_cost(), Vector2(80, 225), Vector2(1000, 24), 13, MUTED)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(72, 255)
+	scroll.size = Vector2(1120, 350)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	var list := VBoxContainer.new()
+	list.custom_minimum_size = Vector2(1090, 0)
+	list.add_theme_constant_override("separation", 5)
+	scroll.add_child(list)
+	for slot in SLOT_NAMES:
+		var equipped: Dictionary = loadout.get(slot, {})
+		if equipped.is_empty():
+			continue
+		var row := HBoxContainer.new()
+		row.custom_minimum_size = Vector2(1080, 39)
+		row.add_theme_constant_override("separation", 8)
+		list.add_child(row)
+		var name_label := Label.new()
+		name_label.text = "%s · %s" % [slot, String(equipped.get("name", "Augment"))]
+		name_label.custom_minimum_size = Vector2(365, 34)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.add_theme_font_size_override("font_size", 11)
+		row.add_child(name_label)
+		var selector := OptionButton.new()
+		selector.custom_minimum_size = Vector2(330, 34)
+		selector.add_item("Choose replacement")
+		selector.set_item_id(0, -1)
+		for augment_index in range(augment_inventory.size()):
+			var augment: Dictionary = augment_inventory[augment_index]
+			if _augment_can_use_slot(augment, slot):
+				selector.add_item(String(augment.get("name", "Augment")))
+				selector.set_item_id(selector.item_count - 1, augment_index)
+		row.add_child(selector)
+		var replace_button := Button.new()
+		replace_button.text = "REPLACE · %d N" % _vendor_removal_cost()
+		replace_button.disabled = selector.item_count <= 1 or int(player.get("nanites", 0)) < _vendor_removal_cost()
+		replace_button.pressed.connect(Callable(self, "_replace_augment_at_vendor").bind(slot, selector))
+		row.add_child(replace_button)
+		var remove_button := Button.new()
+		remove_button.text = "REMOVE · %d N" % _vendor_removal_cost()
+		remove_button.disabled = int(player.get("nanites", 0)) < _vendor_removal_cost()
+		remove_button.pressed.connect(Callable(self, "_remove_augment_at_vendor").bind(slot))
+		row.add_child(remove_button)
 
 
 func _draw_end_ui() -> void:
@@ -1508,6 +3290,7 @@ func _draw_end_ui() -> void:
 	_add_progress_bar(Vector2(153, 431), Vector2(560, 16), float(metal_xp) / float(metal_level * 100), GOLD)
 	_add_label("Your run-specific augments and consumables reset. Metal Level persists; there is no between-run currency.", Vector2(153, 479), Vector2(900, 42), 13, MUTED)
 	_add_button("START ANOTHER RUN", Rect2(153, 539, 280, 44), Callable(self, "_start_new_run"), CYAN)
+	_add_button("MAIN MENU", Rect2(453, 539, 190, 44), Callable(self, "_show_main_menu"), BORDER)
 
 
 func _equipped_augment_count() -> int:

@@ -9,6 +9,10 @@ static func assign(game: Control) -> void:
 		var enemy_type := String(enemy["type"])
 		var intent: Dictionary = {}
 		match enemy_type:
+			"tutorial_dummy":
+				intent = {"kind": "attack", "label": "Training Pulse", "damage": int(enemy["damage"]), "hits": 1}
+			"prologue_scavenger":
+				intent = {"kind": "attack", "label": "Roadside Strike", "damage": int(enemy["damage"]), "hits": 1}
 			"bellhop":
 				intent = {"kind": "attack", "label": "Double Strike", "damage": 8, "hits": 2} if game.turn_number % 3 == 0 else {"kind": "attack", "label": "Single Strike", "damage": int(enemy["damage"]), "hits": 1}
 				if int(enemy["hp"]) * 2 < int(enemy["max_hp"]) and game.turn_number % 4 == 0:
@@ -27,6 +31,20 @@ static func assign(game: Control) -> void:
 				intent = {"kind": "weaken", "label": "Dissonant Chant", "damage": 4} if game.turn_number % 2 == 1 else {"kind": "attack", "label": "Screech", "damage": int(enemy["damage"]), "hits": 1}
 			"staff":
 				intent = {"kind": "mark", "label": "Echoed Trauma", "damage": 7} if game.turn_number % 2 == 1 else {"kind": "attack", "label": "Staff Strike", "damage": int(enemy["damage"]), "hits": 1}
+			"ritualist":
+				match game.turn_number % 4:
+					1: intent = {"kind": "status", "label": "Echoed Trauma", "status": "echoed_trauma", "duration": 3}
+					3: intent = {"kind": "status", "label": "Time Fracture", "status": "time_fracture", "duration": 1}
+					_: intent = {"kind": "attack", "label": "Blood Rite", "damage": int(enemy["damage"]), "hits": 1}
+			"janitor":
+				var swarm_damage := 6 if game._count_alive_type("janitor") >= 3 else int(enemy["damage"])
+				if game.turn_number % 4 == 0:
+					swarm_damage = roundi(float(swarm_damage) * 1.25)
+				intent = {"kind": "attack", "label": "Overload" if game.turn_number % 4 == 0 else "Swarm Zap", "damage": swarm_damage, "hits": 1}
+			"rotborn":
+				intent = {"kind": "rot", "label": "Infecting Slash", "damage": int(enemy["damage"]), "status": "fleshrot", "duration": 3} if game.turn_number % 2 == 1 else {"kind": "attack", "label": "Rusted Swipe", "damage": int(enemy["damage"]), "hits": 1}
+			"maintenance_drone":
+				intent = {"kind": "block", "label": "Maintenance Guard", "power": 8} if game.turn_number % 2 == 0 else {"kind": "attack", "label": "Stormcharged Shot", "damage": int(enemy["damage"]), "hits": 1}
 			"butler":
 				match (game.turn_number - 1) % 4:
 					0: intent = {"kind": "attack", "label": "Rustbrand Slash", "damage": 16, "hits": 1}
@@ -44,7 +62,10 @@ static func assign(game: Control) -> void:
 			"boss_matron":
 				intent = _matron_intent(game, enemy)
 			"boss_choir":
-				intent = {"kind": "aoe", "label": "Cacophony", "damage": 16} if game.turn_number % 4 == 0 else {"kind": "aoe", "label": "Parasite Wave", "damage": 10}
+				if game.turn_number % 3 == 1:
+					intent = {"kind": "status", "label": "Viral Hymn", "status": "viral_bloom", "duration": 3}
+				else:
+					intent = {"kind": "aoe", "label": "Cacophony" if game.turn_number % 4 == 0 else "Parasite Wave", "damage": 16 if game.turn_number % 4 == 0 else 10}
 			"boss_concierge":
 				intent = _concierge_intent(game, enemy)
 			"boss_challenger":

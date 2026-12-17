@@ -1,6 +1,7 @@
 extends RefCounted
 
 const EffectConditions = preload("res://scripts/combat/effect_conditions.gd")
+const StatusEffectHandler = preload("res://scripts/combat/status_effect_handler.gd")
 
 
 func execute(context: Dictionary, effect: Dictionary) -> void:
@@ -38,8 +39,12 @@ func execute(context: Dictionary, effect: Dictionary) -> void:
 			if int(target["hp"]) <= 0:
 				context["log"].call("%s cannot heal a defeated target." % String(context.get("source_name", "Effect")))
 				return
+			if StatusEffectHandler.has_status(target, "null_pulse"):
+				context["log"].call("Null Pulse prevents healing.")
+				return
 			var hp_before := int(target["hp"])
-			target["hp"] = mini(int(target["max_hp"]), int(target["hp"]) + amount)
+			var healed_amount := maxi(0, roundi(float(amount) * maxf(0.0, 1.0 - 0.15 * float(StatusEffectHandler.effective_stacks(target, "rustburn")))))
+			target["hp"] = mini(int(target["max_hp"]), int(target["hp"]) + healed_amount)
 			game.enemies[target_index] = target
 			context["log"].call("%s restores %d HP to %s." % [
 				String(context.get("source_name", "Effect")),

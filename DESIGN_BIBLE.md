@@ -270,10 +270,15 @@ every container to behave as a specific implementation class.
 ### Current Overdrive rule
 
 Overdrive unlocks when cumulative equipped augment/system softcap reaches
-**60%**; this is not a current-HP threshold. Each full +3 percentage points of softcap adds
-**+12% Overdrive damage** and **+7 percentage points of misfire chance**.
-Scaling is linear and currently uncapped. Older ≤40% current-HP and 30–40%
-unlock proposals are superseded.
+**60%**; this is not a current-HP threshold. Each full +3 percentage points
+above 60% adds **+4 percentage points of Overdrive damage per softcap point**
+(for example, 61% grants +4% and 63% grants +12%). At exactly 60%, Overdrive
+unlocks without bonus damage or misfire risk. Misfire chance starts above the
+60% unlock: each full +3 percentage points above 60% adds **+7 percentage
+points of misfire chance**, capped at 100%. Misfire chance may also be
+modified by equipment and effects. This makes bonus damage begin scaling
+before misfire risk. Older ≤40% current-HP and 30–40% unlock proposals are
+superseded.
 
 ## 6. Account progression, flags, and unlocks
 
@@ -474,8 +479,10 @@ This is a layout/concept reference, not a final UI specification.
 
 The following is the supplied “OG 50 effects rebalanced” subset/catalog so far.
 Durations, stack limits, and trigger wording below are retained as provided;
-effects without a duration are event-triggered/reactive. Exact timing order
-and stack interactions remain to be implemented.
+effects without a duration are event-triggered/reactive. The Floor 1
+prototype now registers and executes the listed status names through a shared
+handler. Timing and stack behavior not specified here use provisional
+prototype rules and still need balance review.
 
 ### Control and disruption
 
@@ -505,6 +512,10 @@ and stack interactions remain to be implemented.
 
 ### Marks and burst amplifiers
 
+- **Hacked:** A setup mark that enables abilities and effects which explicitly
+  check for Hacked. Applying Hacked alone does not alter enemy intent, prevent
+  an action, or refund Focus. Any action denial or damage reduction must be
+  stated as a separate effect on the ability applying it.
 - **Echoed Trauma:** Next hit taken deals +30% damage. (Until triggered)
 - **Chrono Wound:** After 2 turns, explodes for 6% max HP plus 50% damage taken
   while marked. (2 turns, independent stacks)
@@ -1205,9 +1216,10 @@ working decisions are recorded in §31; those decisions supersede the
 corresponding unresolved wording below.
 
 1. **Overdrive unlock math:** Resolved in §31: unlock at 60% cumulative
-   augment/system softcap, not at a current-HP threshold. Every full +3
-   percentage points adds +12% Overdrive damage and +7 percentage points of
-   misfire, linearly and currently uncapped.
+   augment/system softcap, not at a current-HP threshold. Bonus damage starts
+   above 60% at +4 percentage points per softcap point. Misfire starts above
+   the unlock and adds +7 percentage points per full +3 softcap, capped at
+   100%.
 2. **Augment slots:** Resolved in §31: seven fixed slots (Head, Torso,
    left/right Arm, left/right Leg, Core) plus three extra slots.
 3. **Boss augment rarity:** Resolved in §31: boss augments may be Divine when
@@ -1634,6 +1646,16 @@ sole action resource; authored Energy, Mana, and AP costs/rewards are normalized
 to Focus. Cooldown timing, damage types, and status definitions still need one
 canonical ruleset.
 
+The consolidated Floor 1 augment pool, proposed archetype sorting, research
+notes, and provisional balance pass are documented in
+[floor1 augments.md](<./floor1 augments.md>). That catalog distinguishes live
+data from design-only concepts and does not itself change gameplay values.
+
+The research-backed, playtest-focused refinement is in
+[floor 1 augments balanced.md](<./floor 1 augments balanced.md>). It proposes
+balance adjustments and a small set of design-only additions; none are live
+gameplay changes until separately approved and implemented.
+
 ### Meatbag archetypes
 
 **Core rule:** Pure Meatbag augments have 0% HP-softcap contribution and do not
@@ -1654,7 +1676,7 @@ anti-tech hacks, and HP scaling: “jack of all trades, master of none.”
   +25% damage for 2 turns. Patchwork Guard (Defensive, 0/CD2): +8 Block.
   Extra: +5 Max HP.
 - **Burnout Goggles (Head):** Clarity Under Fire (Buff, 0/CD3): below 50% HP,
-  +1 Focus for 2 turns. Bloodshot Glare (Attack, 1/CD2): 6 AoE damage and
+  +1 Focus for 2 turns. Bloodshot Glare (Attack, 1/CD2): 8 AoE damage and
   4 self-damage. Extra: +5% crit below 50% HP.
 - **Rusted Runner Boots (Leg, Rare):** Blood Rush (Buff, 0/CD3): +2 Focus
   next turn and take 8 damage. Charge Kick (Attack, 1/CD1): 12 damage; below
@@ -1686,7 +1708,7 @@ anti-tech hacks, and HP scaling: “jack of all trades, master of none.”
   4 if target <50% HP. Guard Breaker (Attack, 1/CD2): 10 damage ignoring
   50% Block. Extra: +3 Max HP. Herculean Crushing Resolve (2/CD4): 15 damage
   and heal 10% Max HP.
-- **Juggernaut Greaves (Leg):** Stomp (Attack, 1/CD1): 6 AoE. Brace for
+- **Juggernaut Greaves (Leg):** Stomp (Attack, 1/CD1): 8 AoE. Brace for
   Impact (Defensive, 0/CD2): +8 Block. Extra: +3 Max HP. Herculean March of
   Flesh (2/CD5): 10 AoE and +10 Block.
 - **Meat Crown Implant (Head, Rare):** Battle Focus (Buff, 0/CD3): +25%
@@ -1815,13 +1837,13 @@ anti-tech hacks, and HP scaling: “jack of all trades, master of none.”
 - **Static Interference Band (Head, Common, softcap 5%):** Static Field (Hack,
   1/CD2): Hacked all enemies and −20% damage for 1 turn. Weak Pulse (Hack,
   1/CD1): 5 damage + Weakened 2 turns. Extra: Hacked enemies gain 1 less
-  Focus for 1 turn. Overdrive Jam Field (3/CD5): Hacked enemies skip their
-  next attack.
+  Focus for 1 turn. Overdrive Jam Field (3/CD5): apply Hacked and separately
+  cancel each target's next attack.
 - **Scramble Torso (Torso, Common, 6%):** System Lag (Hack, 2/CD2): Hacked
   target's abilities delayed 1 turn. Feedback Loop (Hack, 1/CD2): reflect
   next Hack/debuff aimed at you. Extra: first debuffing Hack each turn grants
-  2 Block. Overdrive Blackout Surge (4/CD5): Hacked enemies lose next action
-  and take 10 damage.
+  2 Block. Overdrive Blackout Surge (4/CD5): deal 10 damage and separately
+  cancel the next action of each Hacked target.
 - **Interference Arm (Arm, Uncommon, 8%):** Lock Command (Hack, 2/CD3): Stun
   Hacked enemy 1 turn. Static Chain (Hack, 1/CD2): 4 damage, spread Hacked
   to adjacent targets. Extra: +1 turn to debuffs applied to Hacked enemies.
@@ -1865,7 +1887,8 @@ anti-tech hacks, and HP scaling: “jack of all trades, master of none.”
 ### Chrome Titan × Meatbag hybrids
 
 - **Jury-Rigged Exo-Arm (Arm, Common, softcap 5%):** Scrap Bash (Attack,
-  1/CD1): 10 damage, +5 if HP <50%. Welded Guard (Defensive, 1/CD2): +12
+  1/CD1): 10 damage, +5 if the target is below 50% HP before the attack.
+  Welded Guard (Defensive, 1/CD2): +12
   Block and 3 self-damage. Extra: dropping below 50% HP grants +10% damage
   for 2 turns. Theme: human grit through improvised Titan strength.
 - **Chrome-Plated Shotgun Rig (Torso, Common, 8%):** Scatter Burst (Attack,
@@ -1895,7 +1918,7 @@ anti-tech hacks, and HP scaling: “jack of all trades, master of none.”
 ### Meatbag × Netrunner hybrids
 
 - **Jury-Rigged Signal Jammer (Head, Common, softcap 4%):** Pulse Scramble
-  (Hack, 1/CD2): 6 damage + Hacked 2 turns. Manual Override (Buff, 0/CD3):
+  (Hack, 1/CD2): 8 damage + Hacked 2 turns. Manual Override (Buff, 0/CD3):
   +1 Focus next turn, take 5 HP damage. Extra: first Hacked application each
   combat grants 5 Block.
 - **Rusted Data Spike (Arm, Common, 5%):** Data Puncture (Hack, 1/CD1):
@@ -2401,14 +2424,13 @@ claim that the full catalog is implemented.
 
 ### Run path and rewards
 
-- Floor 1 uses a six-row branching graph: Luxury Checkpoint start; two
-  crossroads choices; three depth choices; two late-route choices; a guaranteed
-  Rest node; then the selected boss. The generator selects among predefined
-  path templates, connections only advance to the next row, and only connected
-  nodes can be entered. The map is drawn bottom-to-top to show the climb, and
-  random encounter nodes display `?` instead of revealing their event name.
-  Routes contain Combat, Elite, Event, and Shop nodes before the Rest and Boss;
-  no two Rest nodes may be adjacent.
+- Floor 1 uses 8–10 encounter rows, can place optional Rest nodes throughout
+  the route, and always ends with a guaranteed Rest node and the selected boss.
+  The branching graph starts at Luxury Checkpoint, includes Combat, Elite,
+  Event, Shop, and Rest choices, and only permits connected next-row movement.
+  The ascending map is vertically scrollable and follows the current
+  accessible route when returning from a node. Random encounter nodes display
+  `?` instead of revealing their event name; no two Rest nodes may be adjacent.
 - Floor 1 node rows and boss selection are generated once when entering that
   floor. The graph generator is isolated in `scripts/floor_map_generator.gd`;
   future floors should be generated only when they become active.
@@ -2420,9 +2442,11 @@ claim that the full catalog is implemented.
   a consumable. Choosing an augment and claiming the container awards all its
   contents. Slice payouts are 25 Nanites for regular combat, 50 for elites, and
   100 for the boss; consumable drop chances are 35%, 60%, and 100% respectively.
-  These are prototype values, not canonical economy balance. Augments equip
-  immediately in their named slot and replace an existing augment in that
-  slot. Consumables use the Floor 1 60/30/10 Common/Uncommon/Rare weights.
+  These are prototype values, not canonical economy balance. Reward augments
+  enter unequipped inventory. Fitting one into an empty compatible slot is free;
+  replacing or removing an equipped augment is vendor-only and costs 50
+  Nanites, increasing by 25 for each prior vendor service during that run.
+  Consumables use the Floor 1 60/30/10 Common/Uncommon/Rare weights.
   Consumables can be used once per player turn without Focus.
 - At Rest, heal 30% of Max HP or tune one equipped, untuned augment. Tuning
   raises each positive active-ability power by 20% (at least +1) for the
@@ -2448,15 +2472,59 @@ claim that the full catalog is implemented.
   enemy type, so fully editable enemy-AI data remains future work.
 - The combat menu is grouped into Abilities, Consumables, Hacks, and
   Overdrive/Herculean categories, with each category showing its own action
-  submenu. Enemy healing is restricted to living targets; zero-HP corpses remain
+  submenu. The combat log is collapsed by default and can be expanded on
+  demand; the action menu uses the freed space while the log is closed. Enemy
+  healing is restricted to living targets; zero-HP corpses remain
   available for future resurrection effects but ordinary healing cannot revive
   them. Nanites are run-local and reset at the start of a new run.
+- First-time players see a short prologue before their first climb. It teaches
+  Focus, Punch, Block, enemy intent, and connected-node navigation through a
+  brief scripted training fight and a fixed three-node route along the pixel-
+  styled Ruined Road: a randomly selected roadside encounter, combat, and
+  Rest. The player must resolve the encounter, win the ambush, and choose Rest
+  to complete the lesson. It can be skipped and replayed from the main menu;
+  completion is saved with the persistent profile. Tutorial fights do not
+  grant run rewards or Metal XP.
+- Active player debuffs and enemy Hacked/Marked/Burn/Block states expose hover
+  descriptions of their current effects and duration/value in combat. Time
+  Fracture remains visible until its affected combatant loses an action;
+  Gospel Marked tooltips show its outgoing/incoming damage modifiers, stacks,
+  and remaining turns.
+- Combat abilities and consumables, augment abilities and passives, Echo
+  triggers/effects, and status effects expose full effect details on hover.
+  These descriptions are also available on reward drops, vendor stock, and
+  carried/equipped inventory entries; authored item prose is retained alongside
+  the data-driven effect summary.
+- Hover descriptions use a custom card that remains open while the pointer is
+  over its source or card. Holding the right mouse button pins the card while
+  the pointer moves; status and combat-vocabulary keywords are underlined and
+  reveal their glossary definition when hovered.
 - Inventory is a run-local container showing equipped and unequipped augments,
   carried consumables, and Echoes. It shows current/max HP, the equipped
   softcap's Max HP cost, Max HP bonuses, and Overdrive/Herculean unlock status.
-  Replaced augments are retained in unequipped inventory. Reward augment and
-  ability hover text describes effects and the item currently equipped in the
-  corresponding slot.
+  Seven body slots (Head, Torso, paired Arms and Legs, Core) and three extra
+  slots are present from the start. Empty compatible slots can be equipped for
+  free from inventory; extra slots grant passives and Overdrives/Herculean
+  abilities but not regular actives. Vendor replacement retains the displaced
+  augment in inventory; permanent removal discards it. Vendor services cost 50
+  Nanites plus 25 per prior service in the run. Reward, vendor, inventory, and
+  ability hover text describes effects and compatible equipped slots.
+- The trader stocks two augments, two non-unique Echoes, and three consumables
+  in separate tabs, plus a loadout service tab. Prototype prices are 100/150/
+  200 Nanites by augment rarity, 200/250/300 for Echo rarity, and 40 per
+  consumable. Buying augments adds them to unequipped inventory; Echoes activate
+  automatically and cannot be acquired twice.
+- Every elite reward container includes one random non-unique Echo from the
+  general pool. Bosses retain their random Echo chance plus their applicable
+  unique boss Echo; regular combats do not drop Echoes.
+- Echoes use trigger/effect data containers and a dedicated runtime handler.
+  The slice supports combat/turn start, free ability, Hacked target, Hacked
+  application, consumable use, combat end, elite/boss victory, Overdrive,
+  enemy targeting, Hack cost, attack damage, and overheal triggers. The
+  Fractured Hallway and Echoing Guest Wing offer their unique Echoes; Concierge
+  and Challenger boss rewards include their matching unique Echo. The
+  Fleshmonger effect grants temporary HP from overheal, which absorbs incoming
+  damage before Block.
 - Clarity Under Fire grants one Focus immediately and one at the next turn
   start when the player is below 50% HP. Meat Hook checks the target's HP before
   its damage resolves and heals its caster by 4 only when that target began the
@@ -2469,14 +2537,36 @@ claim that the full catalog is implemented.
 
 ### Implemented combat baseline and deliberate prototype rules
 
-- Start with 100 HP, 3/3 Focus, Punch (5 damage, 1 Focus), Block (7 Block,
-  1 Focus), a temporary Scrap Hack action (3 damage and Hacked, 1 Focus), a
-  Nanite Injection Vial, and the Jury-Rigged Exo-Arm.
+- Start with 100 HP, 3/3 Focus, empty augment slots, Punch (5 damage, 1 Focus),
+  Block (7 Block, 1 Focus), a temporary Scrap Hack action (3 damage and
+  Hacked, 1 Focus), and a Nanite Injection Vial. Punch and Block are the only
+  starting abilities; augments must be acquired during the run.
 - Focus refreshes to 3 at each turn start; temporary Focus can exceed that
   cap. Enemy intents are previewed before End Turn and resolve in list order.
 - Augment actives use their authored Focus costs and cooldowns. Cooldowns tick
   down at the start of the player's next turn. All currently implemented
   effects are explicitly represented in the Floor 1 test data.
+- The Floor 1 damage pass raises Bloodshot Glare, Stomp, and Pulse Scramble
+  from 6 to 8 damage. This gives these low-damage abilities a clearer edge over
+  Punch's 5 damage while preserving their existing AoE, self-damage, and Hacked
+  tradeoffs.
+- Ability-count feedback is implemented as a reversible playtest toggle on the
+  main menu. The tiered cap is on by default for playtests; switching it off
+  restores every authored augment ability. The cap keeps Herculean and Overdrive
+  moves in addition to the rarity-limited regular abilities; regular abilities
+  are retained in authored order. `tests/augment_rarity_prototype.gd` compares
+  the current 40 abilities across 17 augments with two regular-ability caps:
+  - Common-only cap: one ability per Common augment; leaves Uncommon and Rare
+    kits untouched. The catalog falls to 33 abilities (−17.5%).
+  - Tiered cap: Common 1, Uncommon 2, Rare 3 regular abilities, plus each
+    augment's Herculean/Overdrive moves. The current catalog also falls to 33
+    abilities (−17.5%); one ability is withheld from each of seven Common
+    augments, while all authored Uncommon and Rare regular abilities currently
+    fit within their caps.
+  - Either cap halves the buttons contributed by three acquired Common
+    augments, from six to three. The tradeoff is less tactical flexibility on
+    Common augments; the playtest's authored-order selection is provisional and
+    requires a separate content and balance pass before final adoption.
 - The Meatbag-friendly Chrome Overclock Injector prototype resets active
   ability cooldowns because this slice has no Overdrive-equipped augment; this
   is a temporary stand-in for its OD-only source effect.
@@ -2485,21 +2575,45 @@ claim that the full catalog is implemented.
 - This starting build follows the Meatbag rule and does not begin with an
   Overdrive ability. The Blackout Harness Overdrive is available only after
   reaching 60% equipped softcap; at that point the softcap also imposes its
-  corresponding Max HP cost. Full Overdrive misfire and softcap-based damage
-  scaling remain future work.
-- The current Floor 1 test pool and four implemented limb slots cannot reach
-  either the 60% Overdrive threshold or the +20% Max HP Herculean threshold
-  through normal play. The unlock checks are implemented and testable, but
-  additional augment/slot progression is required to make those abilities
-  obtainable in a run.
+  corresponding Max HP cost. Overdrive gains +12% damage per full 3 total
+  softcap points. Misfire chance starts above 60%, adding +7 points per full 3
+  softcap points above unlock, capped at 100%. A misfire spends Focus and
+  cooldown and randomly causes backlash (10% current HP damage, no effect),
+  glitch (random target, including self), or partial success (half effect
+  strength). These are first-pass balance values.
+- The current Floor 1 augment pool may not provide enough softcap or Max HP
+  bonuses to reach Overdrive/Herculean thresholds naturally; the 10-slot model
+  and unlock checks are implemented, but balancing the full augment pool is
+  still required.
+- Floor 1 has eight regular encounter templates plus the Chrome Butler elite,
+  including Ritualist, Rotborn, Janitor Swarm, Maintenance Drone, and Choir
+  combinations. The augment pool has 17 entries, including status-focused
+  augments for Shellcracked, Fleshrot, Rustburn, Scorched, Clarity, and Waking
+  Dream. This remains far below the authored roster and move-count targets in
+  §§21–25.
+- Statuses are stored on combatants and processed through a shared handler.
+  The prototype implements the named §13 effects, including control checks,
+  DoT, marks, reactive effects, healing, and defense. Where exact stack timing
+  is unspecified, rules remain provisional. Status stacks are capped at 9,999;
+  durations decrement by one at the affected actor's turn start. Critical hits
+  deal 150% damage and stacks beyond the authored soft caps contribute at half
+  strength.
 - Damage reduction, Hacked duration, debuffs, and selected boss moves use
   simplified rules where the bible has no canonical timing/stack definition.
   Treat these as testable scaffolding and reconcile them before wider content
   production.
-- The slice includes a first-pass branching Floor 1 map, simple event choices,
-  and a basic Nanite trader. It excludes later-floor generation, the full
-  augment/Echo catalog, the complete seven-slot-plus-three-extra loadout, and
-  the full status catalog.
+- The slice includes a first-pass branching Floor 1 map, expanded encounter
+  and status-augment pools, selected Echo rewards,
+  two Echo-acquisition events, a multi-tab Nanite trader, and the 10-slot
+  loadout. It excludes later-floor generation, the full augment/Echo catalog,
+  and the complete event pool.
+- Startup opens a pixel-art title screen, then a main menu with Start Climb,
+  persistent Metal Level/XP, and Quit. The post-run screen also links back to
+  the main menu.
+- Claiming a Nanite Vial augment prompts the player to equip it in a compatible
+  empty slot or keep it unequipped; replacing an occupied slot remains vendor-only.
+- Ghostwave Beacon displays a pixel-art drone ally and its remaining turns
+  during combat; the drone continues to attack at turn end.
 
 ## 31. Design decisions from conflict-review quiz
 
@@ -2515,9 +2629,13 @@ options elsewhere in the reference; unresolved details are listed separately.
 - **Difficulty:** Use the 70/30 floor-number/run-slot blend as the base formula;
   do not stack the older banded or alpha/beta curves.
 - **Overdrive:** Unlock at 60% cumulative augment/system softcap, not at a
-  current-HP threshold. Each full +3 percentage points adds +12% Overdrive
-  damage and +7 percentage points of misfire; scaling is linear and currently
-  uncapped.
+  current-HP threshold. At exactly 60%, it has no bonus damage or misfire
+  risk. Above 60%, each softcap point adds +4 percentage points of Overdrive
+  damage; each full +3 points above 60% adds +7 percentage points of misfire
+  chance, capped at 100%.
+- **Herculean HP check:** Check the player's effective Max HP after softcap.
+  Herculean and Overdrive are competing build goals; having both online in
+  Floor 1 is an optional late-run achievement, not a baseline expectation.
 - **Slots:** Seven fixed slots (Head, Torso, left/right Arm, left/right Leg,
   Core) plus three extra slots; 10 total at run start.
 - **Loot bonuses:** Add rarity bonuses as percentage points, then normalize
@@ -2534,8 +2652,10 @@ options elsewhere in the reference; unresolved details are listed separately.
 - **Currency:** Credits and Nanites are synonyms; use **Nanites** as the
   player-facing name and treat Credits as an older synonym. No between-run
   currency is added.
-- **Status catalog:** Treat the supplied list as partial; define missing
-  effects and select one canonical rule per status before implementation.
+- **Status catalog:** Treat the supplied list as partial. The current Floor 1
+  prototype implements its named effects with provisional rules where timing,
+  stacking, or damage-type details are unspecified; revise them during balance
+  and content validation.
 - **Lore collection:** Items collected across runs unlock lore entries. Some
   entries are verified True Lore; most may be inaccurate False Lore due to
   narrator bias. Completing True Lore sets adds variation to the Tower.

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const EffectExecutor = preload("res://scripts/combat/effect_executor.gd")
+const StatusEffectHandler = preload("res://scripts/combat/status_effect_handler.gd")
 
 const PASSIVE_ONLY_EFFECTS := ["damage_bonus_percent"]
 
@@ -24,6 +25,19 @@ static func validate(augments: Array, consumables: Array, base_actions: Dictiona
 	for action_name in base_actions:
 		var action: Dictionary = base_actions[action_name]
 		_validate_effects(action.get("effects", []), String(action.get("name", action_name)), errors)
+	return errors
+
+
+static func validate_echoes(echoes: Array) -> Array[String]:
+	var errors: Array[String] = []
+	var names: Dictionary = {}
+	for echo in echoes:
+		_validate_container(echo, "echo", names, errors)
+		if not echo.has("trigger") or not echo.has("effects") or echo.get("effects", []).is_empty():
+			errors.append("Echo %s is missing a trigger or effects." % echo.get("name", "<unnamed>"))
+		for effect in echo.get("effects", []):
+			if not effect is Dictionary or not effect.has("type"):
+				errors.append("Echo %s contains an invalid effect." % echo.get("name", "<unnamed>"))
 	return errors
 
 
@@ -58,3 +72,5 @@ static func _validate_effects(effects: Array, container_name: String, errors: Ar
 			var operation := String(effect.get("operation", "apply"))
 			if operation == "apply" and not effect.has("status"):
 				errors.append("%s applies a status without naming one." % container_name)
+			elif operation == "apply" and not StatusEffectHandler.supports_status(String(effect.get("status", ""))):
+				errors.append("%s applies unknown status '%s'." % [container_name, effect.get("status", "")])
